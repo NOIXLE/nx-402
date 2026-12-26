@@ -1,4 +1,4 @@
-// Utilidades sin dependencias del DOM de la app.
+// Utilities with no dependency on the app's DOM.
 
 export const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 
@@ -24,14 +24,14 @@ export function loadImage(src) {
     const img = new Image();
     img.decoding = 'async';
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('No se pudo decodificar la imagen'));
+    img.onerror = () => reject(new Error("Couldn't decode the image"));
     img.src = src;
   });
 }
 
 export function canvasToBlob(canvas, type = 'image/png', quality) {
   return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('No se pudo generar el PNG'))), type, quality);
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Couldn't encode the PNG"))), type, quality);
   });
 }
 
@@ -53,9 +53,9 @@ function downloadBlob(blob, filename) {
 }
 
 /**
- * Guarda un archivo. En dispositivos táctiles (donde la descarga directa
- * suele fallar dentro de una PWA instalada) usa la hoja de compartir nativa.
- * Devuelve 'shared' | 'downloaded' | 'cancelled'.
+ * Saves a file. On touch devices (where direct downloads often fail inside
+ * an installed PWA) it uses the native share sheet instead.
+ * Returns 'shared' | 'downloaded' | 'cancelled'.
  */
 export async function saveOrShareBlob(blob, filename) {
   const coarse = window.matchMedia?.('(pointer: coarse)').matches;
@@ -67,7 +67,7 @@ export async function saveOrShareBlob(blob, filename) {
         return 'shared';
       } catch (err) {
         if (err?.name === 'AbortError') return 'cancelled';
-        // NotAllowedError, etc. → descarga normal
+        // NotAllowedError etc. → fall back to a normal download
       }
     }
   }
@@ -76,9 +76,9 @@ export async function saveOrShareBlob(blob, filename) {
 }
 
 /**
- * Copia un PNG al portapapeles. Acepta un Blob o una Promise<Blob>:
- * pasar la promesa permite llamar a esta función de forma síncrona dentro
- * del gesto del usuario (requisito de Safari) aunque el PNG aún se esté generando.
+ * Copies a PNG to the clipboard. Accepts a Blob or a Promise<Blob>: passing
+ * the promise lets callers invoke this synchronously inside the user gesture
+ * (required by Safari) while the PNG is still being encoded.
  */
 export async function copyImageToClipboard(blobOrPromise) {
   if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') return false;
@@ -86,7 +86,7 @@ export async function copyImageToClipboard(blobOrPromise) {
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobOrPromise })]);
     return true;
   } catch {
-    // Algunos navegadores no aceptan una promesa en ClipboardItem
+    // Some browsers don't accept a promise in ClipboardItem
     try {
       const blob = await blobOrPromise;
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);

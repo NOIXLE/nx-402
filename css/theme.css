@@ -1,6 +1,6 @@
 /* =========================================================================
-   SISTEMA DE DISEÑO: Frosted Glass + Blur profundo + Halftone sutil
-   Tokens de tema (oscuro / claro) y reset base.
+   DESIGN SYSTEM: frosted glass + deep blur + subtle halftone
+   Theme tokens (dark / light) and base reset.
    ========================================================================= */
 :root {
   --font-sans: "Google Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -14,7 +14,7 @@
   --danger: #ef4444;
   --warning: #f59e0b;
 
-  /* Márgenes seguros (notch / barra de gestos en PWA instalada) */
+  /* Safe-area insets (notch / gesture bar in the installed PWA) */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);

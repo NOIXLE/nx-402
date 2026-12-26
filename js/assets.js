@@ -1,7 +1,7 @@
-// Registro en memoria de las imágenes de la sesión.
-// Cada imagen (foto fuente, recorte o referencia) es un "asset" con id estable:
-// su Blob se guarda en IndexedDB una sola vez y se comparte por id entre
-// historial y capas (un recorte en 5 capas = 1 sola copia).
+// In-memory registry of the session's images.
+// Every image (source photo, cutout or reference) is an "asset" with a stable id:
+// its Blob is stored in IndexedDB once and shared by id between history,
+// layers and undo steps (one cutout in 5 layers = a single copy).
 import { uid, loadImage } from './utils.js';
 import * as storage from './storage.js';
 import { showToast } from './ui.js';
@@ -14,10 +14,10 @@ export function reportStorageError(err) {
   if (storage.isQuotaError(err)) {
     if (!quotaWarned) {
       quotaWarned = true;
-      showToast('Almacenamiento lleno: libera espacio con «Limpiar caché»', 'error', { duration: 5000 });
+      showToast('Storage is full: free up space with “Clear cache”', 'error', { duration: 5000 });
     }
   } else {
-    console.warn('[Scrap Studio] Error de almacenamiento', err);
+    console.warn('[Scrap Studio] Storage error', err);
   }
 }
 
@@ -33,9 +33,9 @@ async function makeEntry(id, blob) {
 }
 
 /**
- * Decodifica un Blob nuevo, lo registra y lo persiste.
- * IMPORTANTE: quien llama debe añadir la entidad que lo usa al estado
- * en la misma continuación (sin otros await en medio).
+ * Decodes a new Blob, registers it and persists it.
+ * IMPORTANT: the caller must add the entity that uses it to the state in the
+ * same continuation (no other await in between).
  */
 export async function registerBlob(blob, id = uid()) {
   const entry = await makeEntry(id, blob);
@@ -48,7 +48,7 @@ export async function registerBlob(blob, id = uid()) {
   return entry;
 }
 
-/** Carga desde IndexedDB un asset guardado (sin volver a escribirlo). */
+/** Loads a saved asset from IndexedDB (without writing it again). */
 export async function restoreAsset(id) {
   if (registry.has(id)) return registry.get(id);
   const blob = await storage.getAsset(id);
@@ -70,7 +70,7 @@ export function liveAssetIds() {
   return new Set(registry.keys());
 }
 
-/** Libera las URLs de los assets que ya no usa nadie. */
+/** Releases the URLs of assets nothing uses any more. */
 export function pruneAssets(referenced) {
   for (const [id, entry] of registry) {
     if (!referenced.has(id)) {

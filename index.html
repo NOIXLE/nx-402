@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="es" data-theme="dark">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Scrap Studio — Estudio de Recortes de Papel</title>
-  <meta name="description" content="Recorta fotos con efecto de papel rasgado y compón collages con transparencia real. Funciona sin conexión." />
+  <title>Scrap Studio — Paper Cutout Studio</title>
+  <meta name="description" content="Cut photos into torn-paper scraps and build collages with real transparency. Works offline." />
   <meta name="theme-color" content="#0e0e10" />
   <meta name="color-scheme" content="dark light" />
 
@@ -18,15 +18,15 @@
   <meta name="apple-mobile-web-app-title" content="Scrap Studio" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 
-  <!-- Aplica el tema guardado antes del primer pintado (evita parpadeo) -->
+  <!-- Apply the saved theme before first paint (avoids a flash) -->
   <script src="js/theme-boot.js"></script>
 
-  <!-- Fuentes: Google Sans + Material Symbols (subconjunto con solo los iconos usados).
-       Si añades un icono nuevo, agrégalo a icon_names (orden alfabético). -->
+  <!-- Fonts: Google Sans + Material Symbols (subset with only the icons used).
+       When you use a new icon, add it to icon_names (keep alphabetical order). -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&display=swap" />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,400,0,0&icon_names=add,add_photo_alternate,arrow_downward,arrow_upward,check,close,content_copy,content_cut,dark_mode,dashboard,delete,delete_sweep,download,drag_indicator,fit_screen,gesture,image,install_desktop,layers,layers_clear,light_mode,local_florist,lock,lock_open,pan_tool,refresh,remove,right_panel_close,right_panel_open,rotate_left,rotate_right,undo,upload,upload_file&display=block" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,400,0,0&icon_names=add,add_photo_alternate,arrow_downward,arrow_upward,check,close,content_copy,content_cut,dark_mode,dashboard,delete,delete_sweep,download,drag_indicator,fit_screen,gesture,image,install_desktop,layers,layers_clear,light_mode,local_florist,lock,lock_open,pan_tool,redo,refresh,remove,right_panel_close,right_panel_open,rotate_left,rotate_right,swap_horiz,undo,upload,upload_file&display=block" />
 
   <link rel="stylesheet" href="css/theme.css" />
   <link rel="stylesheet" href="css/layout.css" />
@@ -38,9 +38,9 @@
 <body>
   <div class="app-viewport" id="appViewport">
     <canvas id="halftoneBg" aria-hidden="true"></canvas>
-    <canvas id="mainCanvas" aria-label="Área de trabajo"></canvas>
+    <canvas id="mainCanvas" aria-label="Workspace"></canvas>
 
-    <!-- Barra superior flotante -->
+    <!-- Floating top bar -->
     <header class="topbar halftone-panel">
       <div class="brand">
         <div class="brand-matrix" aria-hidden="true">
@@ -50,19 +50,19 @@
         </div>
         <div class="brand-text">
           <span class="brand-title">Scrap Studio <span class="brand-tag">Dot·01</span></span>
-          <span class="brand-sub">Estudio de recortes y collage</span>
+          <span class="brand-sub">Cutout &amp; collage studio</span>
         </div>
       </div>
 
       <div class="topbar-center">
-        <div class="mode-switch" role="tablist" aria-label="Modo de trabajo">
-          <button class="mode-btn active" id="modeTearBtn" role="tab" aria-selected="true" type="button" aria-label="Cortar" title="Modo Cortar">
+        <div class="mode-switch" role="tablist" aria-label="Work mode">
+          <button class="mode-btn active" id="modeTearBtn" role="tab" aria-selected="true" type="button" aria-label="Cut" title="Cut mode">
             <span class="material-symbols-outlined icon-sm" aria-hidden="true">content_cut</span>
-            <span>Cortar</span>
+            <span>Cut</span>
           </button>
-          <button class="mode-btn" id="modeCanvasBtn" role="tab" aria-selected="false" type="button" aria-label="Lienzo" title="Modo Lienzo">
+          <button class="mode-btn" id="modeCanvasBtn" role="tab" aria-selected="false" type="button" aria-label="Canvas" title="Canvas mode">
             <span class="material-symbols-outlined icon-sm" aria-hidden="true">dashboard</span>
-            <span>Lienzo</span>
+            <span>Canvas</span>
           </button>
         </div>
 
@@ -71,116 +71,121 @@
         <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
         <input type="file" id="refFileInput" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
 
-        <button class="btn btn-primary" id="btnUpload" type="button" title="Abrir una o varias fotos para recortar">
+        <button class="btn btn-primary" id="btnUpload" type="button" title="Open one or more photos to cut">
           <span class="material-symbols-outlined icon-sm" aria-hidden="true">upload</span>
-          <span class="hide-sm">Abrir fotos</span>
+          <span class="hide-sm">Open photos</span>
         </button>
-        <button class="btn" id="btnSample" type="button" title="Cargar flor amarilla macro de ejemplo">
+        <button class="btn" id="btnSample" type="button" title="Load a sample macro flower photo">
           <span class="material-symbols-outlined icon-sm" aria-hidden="true">local_florist</span>
-          <span class="hide-sm">Ejemplo</span>
+          <span class="hide-sm">Sample</span>
         </button>
-        <button class="btn hidden-section" id="btnAddRefTop" type="button" title="Añadir imagen o boceto de referencia (bloqueado)">
+        <button class="btn hidden-section" id="btnAddRefTop" type="button" title="Add a reference image or sketch (locked)">
           <span class="material-symbols-outlined icon-sm" aria-hidden="true">image</span>
-          <span class="hide-sm">Referencia</span>
+          <span class="hide-sm">Reference</span>
         </button>
-        <button class="btn btn-primary hidden-section" id="btnExportPng" type="button" title="Exportar composición como PNG transparente">
+        <button class="btn btn-primary hidden-section" id="btnExportPng" type="button" title="Export the composition as a transparent PNG">
           <span class="material-symbols-outlined icon-sm" aria-hidden="true">download</span>
-          <span class="hide-sm">Exportar PNG</span>
+          <span class="hide-sm">Export PNG</span>
         </button>
       </div>
 
       <div class="topbar-right">
-        <button class="btn btn-ghost hidden-section" id="btnInstallApp" type="button" title="Instalar como aplicación">
+        <button class="btn btn-ghost hidden-section" id="btnInstallApp" type="button" title="Install as an app">
           <span class="material-symbols-outlined icon-sm" aria-hidden="true">install_desktop</span>
-          <span class="hide-sm">Instalar</span>
+          <span class="hide-sm">Install</span>
         </button>
         <div class="zoom-group">
-          <button class="btn btn-ghost btn-icon" id="btnZoomOut" type="button" title="Alejar" aria-label="Alejar">
+          <button class="btn btn-ghost btn-icon" id="btnZoomOut" type="button" title="Zoom out (−)" aria-label="Zoom out">
             <span class="material-symbols-outlined" aria-hidden="true">remove</span>
           </button>
           <span class="zoom-pill" id="zoomReadout" aria-live="polite">100%</span>
-          <button class="btn btn-ghost btn-icon" id="btnZoomIn" type="button" title="Acercar" aria-label="Acercar">
+          <button class="btn btn-ghost btn-icon" id="btnZoomIn" type="button" title="Zoom in (+)" aria-label="Zoom in">
             <span class="material-symbols-outlined" aria-hidden="true">add</span>
           </button>
         </div>
-        <button class="btn btn-ghost btn-icon" id="btnFit" type="button" title="Ajustar vista (Ctrl + 0)" aria-label="Ajustar vista">
+        <button class="btn btn-ghost btn-icon" id="btnFit" type="button" title="Fit view (Ctrl + 0)" aria-label="Fit view">
           <span class="material-symbols-outlined" aria-hidden="true">fit_screen</span>
         </button>
         <div class="divider-v"></div>
-        <button class="btn btn-ghost btn-icon" id="btnTheme" type="button" title="Cambiar modo oscuro / claro" aria-label="Cambiar tema">
+        <button class="btn btn-ghost btn-icon" id="btnTheme" type="button" title="Toggle dark / light mode" aria-label="Toggle theme">
           <span class="material-symbols-outlined" id="themeIcon" aria-hidden="true">light_mode</span>
         </button>
-        <button class="btn btn-ghost btn-icon" id="btnToggleSidebar" type="button" title="Mostrar / ocultar panel lateral" aria-label="Mostrar u ocultar panel lateral" aria-controls="sidebar" aria-expanded="true">
+        <button class="btn btn-ghost btn-icon" id="btnToggleSidebar" type="button" title="Show / hide side panel" aria-label="Show or hide side panel" aria-controls="sidebar" aria-expanded="true">
           <span class="material-symbols-outlined" aria-hidden="true">right_panel_close</span>
         </button>
       </div>
     </header>
 
-    <!-- Barra de múltiples fotos fuente abiertas (Modo Cortar) -->
-    <div class="source-tabs-bar halftone-panel hidden" id="sourceTabsBar" role="toolbar" aria-label="Fotos abiertas"></div>
+    <!-- Open source photos (Cut mode) -->
+    <div class="source-tabs-bar halftone-panel hidden" id="sourceTabsBar" role="toolbar" aria-label="Open photos"></div>
 
-    <!-- Estado vacío / Dropzone (Modo Cortar) -->
+    <!-- Empty state / drop zone (Cut mode) -->
     <section class="empty-stage halftone-panel" id="emptyStage">
       <div class="empty-icon-box">
         <span class="material-symbols-outlined icon-lg" aria-hidden="true">add_photo_alternate</span>
       </div>
-      <h2>Arrastra, pega o abre una o varias fotos</h2>
+      <h2>Drag, paste or open one or more photos</h2>
       <p>
-        Rodea con el <strong>Lazo</strong> cualquier pétalo, hoja o textura. Luego cambia a <strong>Lienzo</strong> para acomodar tus recortes, rotarlos con click derecho y exportarlos con transparencia real.
+        Circle any petal, leaf or texture with the <strong>Lasso</strong>. Then switch to <strong>Canvas</strong> to arrange your cutouts, rotate them with a right-click drag and export them with real transparency.
       </p>
       <div class="empty-actions">
         <button class="btn btn-primary" id="btnEmptyUpload" type="button">
           <span class="material-symbols-outlined icon-sm" aria-hidden="true">upload_file</span>
-          Abrir fotos
+          Open photos
         </button>
         <button class="btn" id="btnEmptySample" type="button">
           <span class="material-symbols-outlined icon-sm" aria-hidden="true">local_florist</span>
-          Foto de ejemplo
+          Sample photo
         </button>
       </div>
     </section>
 
-    <!-- Dock inferior -->
+    <!-- Bottom dock -->
     <div class="bottom-dock halftone-panel">
-      <button class="btn btn-ghost btn-icon" id="btnUndo" type="button" disabled title="Deshacer último recorte (Ctrl + Z)" aria-label="Deshacer último recorte">
+      <button class="btn btn-ghost btn-icon" id="btnUndo" type="button" disabled title="Undo (Ctrl + Z)" aria-label="Undo">
         <span class="material-symbols-outlined" aria-hidden="true">undo</span>
       </button>
-      <button class="btn btn-ghost btn-icon" id="btnClearCanvas" type="button" disabled title="Cerrar foto actual" aria-label="Cerrar foto actual">
+      <button class="btn btn-ghost btn-icon" id="btnRedo" type="button" disabled title="Redo (Ctrl + Y)" aria-label="Redo">
+        <span class="material-symbols-outlined" aria-hidden="true">redo</span>
+      </button>
+      <button class="btn btn-ghost btn-icon" id="btnClearCanvas" type="button" disabled title="Close current photo" aria-label="Close current photo">
         <span class="material-symbols-outlined" aria-hidden="true">layers_clear</span>
       </button>
-      <div class="divider-v"></div>
-      <button class="btn btn-ghost btn-icon" id="btnViewRotLeft" type="button" title="Rotar vista -15°" aria-label="Rotar vista -15 grados">
-        <span class="material-symbols-outlined" aria-hidden="true">rotate_left</span>
-      </button>
-      <button class="rot-pill" id="btnViewRotReset" type="button" title="Restablecer rotación de vista">0°</button>
-      <button class="btn btn-ghost btn-icon" id="btnViewRotRight" type="button" title="Rotar vista +15°" aria-label="Rotar vista +15 grados">
-        <span class="material-symbols-outlined" aria-hidden="true">rotate_right</span>
-      </button>
-      <div class="divider-v"></div>
-      <div class="dock-status">
-        <span class="status-dot" id="statusDot"></span>
-        <span id="statusText" aria-live="polite">Listo</span>
+      <div class="dock-extra">
+        <div class="divider-v"></div>
+        <button class="btn btn-ghost btn-icon" id="btnViewRotLeft" type="button" title="Rotate view −15°" aria-label="Rotate view minus 15 degrees">
+          <span class="material-symbols-outlined" aria-hidden="true">rotate_left</span>
+        </button>
+        <button class="rot-pill" id="btnViewRotReset" type="button" title="Reset view rotation">0°</button>
+        <button class="btn btn-ghost btn-icon" id="btnViewRotRight" type="button" title="Rotate view +15°" aria-label="Rotate view plus 15 degrees">
+          <span class="material-symbols-outlined" aria-hidden="true">rotate_right</span>
+        </button>
+        <div class="divider-v"></div>
+        <div class="dock-status">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText" aria-live="polite">Ready</span>
+        </div>
       </div>
     </div>
 
-    <!-- Panel derecho flotante -->
+    <!-- Floating side panel -->
     <aside class="sidebar halftone-panel" id="sidebar">
       <div class="sidebar-scroll">
-        <!-- Controles Modo Cortar -->
+        <!-- Cut mode controls -->
         <div id="tearControls" class="panel-group">
           <section>
             <div class="section-head">
-              <div class="section-title"><span>Herramienta</span></div>
+              <div class="section-title"><span>Tool</span></div>
             </div>
             <div class="tool-segment">
-              <button class="seg-btn active" id="toolLasso" type="button" title="Lazo libre (L)">
+              <button class="seg-btn active" id="toolLasso" type="button" title="Freehand lasso (L)">
                 <span class="material-symbols-outlined icon-sm" aria-hidden="true">gesture</span>
-                <span>Lazo</span>
+                <span>Lasso</span>
                 <kbd>L</kbd>
               </button>
-              <button class="seg-btn" id="toolPan" type="button" title="Mover lienzo (H o Espacio)">
+              <button class="seg-btn" id="toolPan" type="button" title="Pan (H or hold Space)">
                 <span class="material-symbols-outlined icon-sm" aria-hidden="true">pan_tool</span>
-                <span>Mover</span>
+                <span>Pan</span>
                 <kbd>H</kbd>
               </button>
             </div>
@@ -188,17 +193,17 @@
 
           <section>
             <div class="section-head">
-              <div class="section-title"><span>Ajustes de rasgado</span></div>
-              <button class="btn btn-ghost btn-xs" id="btnReroll" type="button" disabled title="Generar nueva variación del recorte seleccionado">
+              <div class="section-title"><span>Tear settings</span></div>
+              <button class="btn btn-ghost btn-xs" id="btnReroll" type="button" disabled title="Generate a new tear for the selected cutout">
                 <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
-                Semilla
+                Re-roll
               </button>
             </div>
 
             <div class="slider-list">
               <div class="slider-item">
                 <div class="slider-meta">
-                  <label class="slider-label" for="sliderRoughness">Rugosidad del rasgado</label>
+                  <label class="slider-label" for="sliderRoughness">Tear roughness</label>
                   <span class="slider-val" id="valRoughness">58%</span>
                 </div>
                 <input type="range" id="sliderRoughness" min="10" max="100" value="58" />
@@ -206,7 +211,7 @@
 
               <div class="slider-item">
                 <div class="slider-meta">
-                  <label class="slider-label" for="sliderBorder">Ancho del borde</label>
+                  <label class="slider-label" for="sliderBorder">Border width</label>
                   <span class="slider-val" id="valBorder">11 px</span>
                 </div>
                 <input type="range" id="sliderBorder" min="2" max="28" value="11" />
@@ -214,7 +219,7 @@
 
               <div class="slider-item">
                 <div class="slider-meta">
-                  <label class="slider-label" for="sliderFibers">Fibras y pelusillas</label>
+                  <label class="slider-label" for="sliderFibers">Fibers &amp; fuzz</label>
                   <span class="slider-val" id="valFibers">0%</span>
                 </div>
                 <input type="range" id="sliderFibers" min="0" max="100" value="0" />
@@ -222,7 +227,7 @@
 
               <div class="slider-item">
                 <div class="slider-meta">
-                  <label class="slider-label" for="sliderNoise">Textura de papel (Noise)</label>
+                  <label class="slider-label" for="sliderNoise">Paper texture (noise)</label>
                   <span class="slider-val" id="valNoise">65%</span>
                 </div>
                 <input type="range" id="sliderNoise" min="0" max="100" value="65" />
@@ -230,14 +235,14 @@
 
               <div class="slider-item">
                 <div class="slider-meta">
-                  <label class="slider-label" for="sliderShadow">Sombra y SSS (Lienzo)</label>
+                  <label class="slider-label" for="sliderShadow">Shadow &amp; SSS (canvas)</label>
                   <span class="slider-val" id="valShadow">60%</span>
                 </div>
                 <input type="range" id="sliderShadow" min="0" max="100" value="60" />
               </div>
 
               <label class="toggle-row" for="chkAutoCopy">
-                <span>Auto-copiar al portapapeles</span>
+                <span>Auto-copy to clipboard</span>
                 <input type="checkbox" id="chkAutoCopy" checked />
                 <div class="switch" aria-hidden="true"></div>
               </label>
@@ -245,37 +250,69 @@
           </section>
         </div>
 
-        <!-- Controles Modo Lienzo -->
+        <!-- Canvas mode controls -->
         <div id="canvasControls" class="panel-group hidden-section">
           <section>
             <div class="section-head">
-              <div class="section-title"><span>Fondo del lienzo</span></div>
+              <div class="section-title"><span>Canvas background</span></div>
             </div>
             <div class="bg-swatches" id="bgSwatches">
-              <button class="bg-swatch active" type="button" data-bg="checker-dark" title="Cuadrícula oscura transparente" aria-label="Cuadrícula oscura transparente"></button>
-              <button class="bg-swatch" type="button" data-bg="checker-gray" title="Cuadrícula gris transparente" aria-label="Cuadrícula gris transparente"></button>
-              <button class="bg-swatch" type="button" data-bg="checker-light" title="Cuadrícula clara transparente" aria-label="Cuadrícula clara transparente"></button>
-              <button class="bg-swatch" type="button" data-bg="#f4f0e8" title="Papel hueso" aria-label="Papel hueso"></button>
+              <button class="bg-swatch active" type="button" data-bg="checker-dark" title="Dark checkerboard (transparent)" aria-label="Dark checkerboard (transparent)"></button>
+              <button class="bg-swatch" type="button" data-bg="checker-gray" title="Gray checkerboard (transparent)" aria-label="Gray checkerboard (transparent)"></button>
+              <button class="bg-swatch" type="button" data-bg="checker-light" title="Light checkerboard (transparent)" aria-label="Light checkerboard (transparent)"></button>
+              <button class="bg-swatch" type="button" data-bg="#f4f0e8" title="Bone paper" aria-label="Bone paper"></button>
               <button class="bg-swatch" type="button" data-bg="#141519" title="Obsidian" aria-label="Obsidian"></button>
-              <button class="bg-swatch" type="button" data-bg="#ffffff" title="Blanco puro" aria-label="Blanco puro"></button>
+              <button class="bg-swatch" type="button" data-bg="#ffffff" title="Pure white" aria-label="Pure white"></button>
+            </div>
+          </section>
+
+          <section>
+            <div class="section-head">
+              <div class="section-title"><span>Canvas size</span></div>
+            </div>
+            <div class="size-controls">
+              <select id="boardPreset" class="field-select" aria-label="Canvas size preset">
+                <option value="1200x900">Landscape 4:3 · 1200 × 900</option>
+                <option value="1920x1080">Widescreen 16:9 · 1920 × 1080</option>
+                <option value="1080x1080">Square · 1080 × 1080</option>
+                <option value="1080x1350">Portrait 4:5 · 1080 × 1350</option>
+                <option value="1080x1920">Story 9:16 · 1080 × 1920</option>
+                <option value="2480x3508">A4 @ 300 dpi · 2480 × 3508</option>
+                <option value="2550x3300">US Letter @ 300 dpi · 2550 × 3300</option>
+                <option value="custom">Custom…</option>
+              </select>
+              <div class="size-row">
+                <label class="num-field" title="Width in pixels">
+                  <span>W</span>
+                  <input type="number" id="boardWidth" min="100" max="8000" step="1" inputmode="numeric" value="1200" aria-label="Canvas width in pixels" />
+                </label>
+                <button class="btn btn-ghost btn-icon btn-icon-xs" id="btnSwapBoard" type="button" title="Swap orientation" aria-label="Swap width and height">
+                  <span class="material-symbols-outlined icon-sm" aria-hidden="true">swap_horiz</span>
+                </button>
+                <label class="num-field" title="Height in pixels">
+                  <span>H</span>
+                  <input type="number" id="boardHeight" min="100" max="8000" step="1" inputmode="numeric" value="900" aria-label="Canvas height in pixels" />
+                </label>
+                <span class="size-unit">px</span>
+              </div>
             </div>
           </section>
 
           <section id="selectedLayerPanel">
             <div class="section-head">
-              <div class="section-title"><span>Capa seleccionada</span></div>
+              <div class="section-title"><span>Selected layer</span></div>
               <div class="section-actions">
-                <button class="btn btn-ghost btn-icon btn-icon-xs" id="btnLayerLock" type="button" disabled title="Bloquear / desbloquear" aria-label="Bloquear o desbloquear capa">
+                <button class="btn btn-ghost btn-icon btn-icon-xs" id="btnLayerLock" type="button" disabled title="Lock / unlock" aria-label="Lock or unlock layer">
                   <span class="material-symbols-outlined icon-sm" aria-hidden="true">lock_open</span>
                 </button>
-                <button class="btn btn-danger-ghost btn-icon btn-icon-xs" id="btnLayerDelete" type="button" disabled title="Eliminar seleccionada (Supr)" aria-label="Eliminar capa seleccionada">
+                <button class="btn btn-danger-ghost btn-icon btn-icon-xs" id="btnLayerDelete" type="button" disabled title="Delete selected (Del)" aria-label="Delete selected layer">
                   <span class="material-symbols-outlined icon-sm" aria-hidden="true">delete</span>
                 </button>
               </div>
             </div>
             <div class="slider-item">
               <div class="slider-meta">
-                <label class="slider-label" for="sliderLayerOpacity">Opacidad</label>
+                <label class="slider-label" for="sliderLayerOpacity">Opacity</label>
                 <span class="slider-val" id="valLayerOpacity">100%</span>
               </div>
               <input type="range" id="sliderLayerOpacity" min="5" max="100" value="100" disabled />
@@ -285,28 +322,28 @@
           <section>
             <div class="section-head">
               <div class="section-title">
-                <span>Capas</span>
+                <span>Layers</span>
                 <span class="count-chip" id="layersCount">0</span>
               </div>
-              <button class="btn btn-ghost btn-xs" id="btnAddRefSidebar" type="button" title="Añadir imagen de referencia (bloqueada)">
+              <button class="btn btn-ghost btn-xs" id="btnAddRefSidebar" type="button" title="Add a reference image (locked)">
                 <span class="material-symbols-outlined" aria-hidden="true">add_photo_alternate</span>
-                Referencia
+                Reference
               </button>
             </div>
             <div class="layers-list" id="layersList"></div>
           </section>
         </div>
 
-        <!-- Historial de Recortes (Paleta compartida) -->
+        <!-- Cutout history (shared by both modes) -->
         <section class="history-section">
           <div class="section-head">
             <div class="section-title">
-              <span>Historial</span>
+              <span>History</span>
               <span class="count-chip" id="historyCount">0</span>
             </div>
-            <button class="btn btn-danger-ghost btn-xs" id="btnClearHistory" type="button" disabled title="Limpiar caché de sesión, fotos e historial">
+            <button class="btn btn-danger-ghost btn-xs" id="btnClearHistory" type="button" disabled title="Delete the saved session: photos, cutouts and layers">
               <span class="material-symbols-outlined" aria-hidden="true">delete_sweep</span>
-              Limpiar caché
+              Clear cache
             </button>
           </div>
           <div class="history-grid" id="historyGrid"></div>

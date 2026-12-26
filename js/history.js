@@ -1,15 +1,16 @@
-// Panel de historial de recortes (compartido entre ambos modos).
+// Cutout history panel (shared by both modes).
 import { els, h, icon } from './dom.js';
 import { state } from './state.js';
 import { copyImageToClipboard, saveOrShareBlob } from './utils.js';
 import { showToast, updateActionButtons } from './ui.js';
 import { getAsset } from './assets.js';
 import { scheduleSave } from './session.js';
+import { checkpoint } from './undo.js';
 import { addLayerFromAsset } from './board.js';
 import { setMode } from './modes.js';
 import { commitCutout } from './tear-mode.js';
 
-const EMPTY_TEXT = 'Tus recortes se guardan en caché. Arrástralos al lienzo o haz clic para copiar.';
+const EMPTY_TEXT = 'Your cutouts are saved automatically. Drag them onto the canvas or click to copy.';
 
 function emptyNode() {
   return h('div', { class: 'history-empty' }, icon('content_cut'), h('span', {}, EMPTY_TEXT));
@@ -34,17 +35,17 @@ export function renderHistory() {
       class: 'scrap-card' + (item.id === state.selectedId ? ' selected' : ''),
       draggable: true,
       tabindex: '0',
-      title: 'Arrastra al lienzo o haz clic para copiar',
+      title: 'Drag onto the canvas or click to copy',
       dataset: { id: item.id }
     },
     h('span', { class: 'scrap-badge' }, `#${total - index}`),
-    h('img', { src: asset?.url ?? '', alt: `Recorte ${item.id}`, draggable: false, decoding: 'async', loading: 'lazy' }),
+    h('img', { src: asset?.url ?? '', alt: `Cutout ${item.id}`, draggable: false, decoding: 'async', loading: 'lazy' }),
     h('div', { class: 'scrap-copied-mark' }, icon('check')),
     h('div', { class: 'scrap-overlay' },
-      miniAction('to-board', 'add', 'Añadir al lienzo'),
-      miniAction('copy', 'content_copy', 'Copiar PNG'),
-      miniAction('download', 'download', 'Descargar PNG'),
-      miniAction('delete', 'close', 'Eliminar', 'del')
+      miniAction('to-board', 'add', 'Add to canvas'),
+      miniAction('copy', 'content_copy', 'Copy PNG'),
+      miniAction('download', 'download', 'Download PNG'),
+      miniAction('delete', 'close', 'Delete', 'del')
     ));
   }));
 }
@@ -67,29 +68,24 @@ async function copyItem(item, card) {
   const ok = await copyImageToClipboard(asset.blob);
   if (ok) {
     flashCopied(card);
-    showToast('Recorte copiado al portapapeles', 'success');
+    showToast('Cutout copied to clipboard', 'success');
   } else {
-    showToast('Tu navegador no permite copiar imágenes: usa Descargar o el modo Lienzo', 'warn');
+    showToast("This browser can't copy images: use Download or Canvas mode", 'warn');
   }
 }
 
 export function addHistoryItemToBoard(item, dropPos = null) {
   if (!getAsset(item.assetId)) return;
   if (state.mode !== 'canvas') setMode('canvas');
-  addLayerFromAsset(item.assetId, { name: `Recorte #${item.id}`, kind: 'scrap', dropPos });
+  addLayerFromAsset(item.assetId, { name: `Cutout #${item.id}`, kind: 'scrap', dropPos });
 }
 
 export function deleteHistoryItem(item) {
+  checkpoint('Delete cutout');
   state.history = state.history.filter((x) => x.id !== item.id);
   if (state.selectedId === item.id) state.selectedId = state.history[0]?.id ?? null;
   renderHistory();
   scheduleSave();
-}
-
-export function undoLastCutout() {
-  if (!state.history.length) return;
-  deleteHistoryItem(state.history[0]);
-  showToast('Último recorte deshecho', 'info');
 }
 
 export function rerollSelected() {

@@ -9,15 +9,20 @@ Paper-tear cutout & collage studio that runs entirely in the browser. Lasso any 
 
 ## Features
 
-| Cortar (cut) mode | Lienzo (canvas) mode |
+| Cut mode | Canvas mode |
 | --- | --- |
 | Open, drag-drop or **paste** (Ctrl+V) several photos | Drag cutouts from the history onto the board |
 | Freehand lasso → torn-paper cutout | Move, **right-drag to rotate**, Ctrl-drag or corner handle to resize |
 | Roughness, border, fibers, paper texture | Multi-select (Shift, marquee), lock, opacity, reorder layers |
-| Re-roll a cutout's tear ("Semilla") | Locked reference images / sketches |
-| Auto-copy cutouts to the clipboard | Export a transparent PNG (share sheet on mobile) |
+| Re-roll a cutout's tear | Locked reference images / sketches |
+| Auto-copy cutouts to the clipboard | **Canvas size**: presets (4:3, 16:9, square, 4:5, 9:16 story, A4, US Letter) or any custom size from 100 to 8000 px |
+|  | Export a transparent PNG (share sheet on mobile) |
 
-**Shortcuts:** `L` lasso, `H` / hold `Space` pan, `Ctrl+Z` undo the last cutout, `Ctrl+0` fit view, `+`/`-` zoom, `Del` delete layers, `Esc` cancel. Two-finger pinch zooms on touch screens.
+**Undo / redo:** `Ctrl+Z` undoes, `Ctrl+Y` (or `Ctrl+Shift+Z`) redoes. On macOS use `Cmd`. The undo and redo buttons are in the bottom dock, and their tooltip names the step. Everything that changes your work can be undone: opening and closing photos, cutouts, re-rolls, deleting cutouts, adding, moving, resizing, rotating, reordering, locking and deleting layers, opacity, background and canvas size. A whole drag counts as one step. Up to 100 steps are kept per session; reloading the page starts a fresh history.
+
+**Shortcuts:** `L` lasso, `H` / hold `Space` pan, `Ctrl+Z` / `Ctrl+Y` undo / redo, `Ctrl+0` fit view, `+`/`-` zoom, `Del` delete layers, `Esc` cancel. Two-finger pinch zooms on touch screens.
+
+Resizing the canvas keeps your composition centered.
 
 When installed on desktop you can also right-click an image in your file manager → *Open with → Scrap Studio*.
 
@@ -54,7 +59,7 @@ There are two separate caches.
 
 - On deploy, the workflow stamps `sw.js` with a unique `BUILD_ID` (commit SHA + run number).
 - Installed users get the app from the cache, so it starts instantly and works offline. Every file in a version is cached together, so a user never ends up with a mix of old and new files.
-- After a new deploy the app downloads the new version in the background, then shows **"Nueva versión disponible · Actualizar"**. Clicking it saves the session, switches versions and reloads. Old caches are deleted.
+- After a new deploy the app downloads the new version in the background, then shows **"New version available · Update"**. Clicking it saves the session, switches versions and reloads. Old caches are deleted.
 - Google Fonts (Google Sans and the icon font) are cached too, so icons still render offline.
 - Without the stamp (when served locally, or published with *Deploy from a branch* instead of the workflow) the service worker uses **network-first**: you always get the latest files when online, and the cached copy when offline. That's why local edits show up on a normal reload.
 
@@ -62,9 +67,9 @@ There are two separate caches.
 
 - Each image (photo, cutout, reference) is stored **once** as a binary Blob with a stable id. History items and layers point to those ids, so one cutout used in five layers is stored once.
 - The session description (layer positions, history, which photo is open) is a small JSON record. Saves happen automatically, debounced, never out of order, and immediately when the tab is hidden or closed.
-- Images nobody uses any more are removed from storage automatically.
+- Images nobody uses any more are removed from storage automatically. Images that only the undo history still needs are kept until the next reload.
 - The app asks the browser for persistent storage, so the browser won't evict it on its own.
-- **Limpiar caché** (in the history panel) deletes everything after a confirmation.
+- **Clear cache** (in the history panel) deletes everything after a confirmation.
 - Sessions saved by the old single-file version are migrated automatically on first load.
 
 > GitHub Pages serves all your repos from the same origin (`<you>.github.io`). Every cache and storage key here is prefixed with `scrap-studio` / `ScrapStudio`, so it won't collide with your other projects.
@@ -87,10 +92,11 @@ js/
   storage.js            IndexedDB + localStorage (low level)
   assets.js             In-memory image registry (object URLs)
   session.js            Autosave / restore / migration
+  undo.js               Undo / redo history (snapshots)
   viewport.js           Canvas sizing, zoom, fit, render scheduling
   tear-engine.js        Procedural torn-paper generator (pure)
   tear-mode.js          Cut mode: photos, lasso render, cutouts
-  board.js              Canvas mode: layers, rendering, export
+  board.js              Canvas mode: layers, rendering, canvas size, export
   history.js            Cutout history panel
   input.js              Pointer, touch/pinch, keyboard, drag & drop, paste
   modes.js              Mode/tool/theme/sidebar switching

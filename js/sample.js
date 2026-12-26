@@ -1,4 +1,4 @@
-// Foto de ejemplo generada proceduralmente (flor amarilla macro).
+// Procedurally generated sample photo (yellow macro flower).
 import { canvasToBlob } from './utils.js';
 import { showToast } from './ui.js';
 import { addSourceFromBlob } from './tear-mode.js';
@@ -110,8 +110,8 @@ function drawSampleFlower() {
 export async function loadSampleFlower() {
   try {
     const blob = await canvasToBlob(drawSampleFlower());
-    await addSourceFromBlob(blob, 'flor_ejemplo.png', 'Flor de ejemplo cargada');
+    await addSourceFromBlob(blob, 'sample_flower.png', 'Sample flower opened');
   } catch {
-    showToast('No se pudo generar la foto de ejemplo', 'error');
+    showToast("Couldn't create the sample photo", 'error');
   }
 }

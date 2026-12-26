@@ -1,8 +1,8 @@
-// Capa de persistencia de bajo nivel.
-//  - Ajustes ligeros → localStorage
-//  - Imágenes (Blobs) → IndexedDB, almacén "assets" (se escriben UNA vez al crearse)
-//  - Metadatos de la sesión → IndexedDB, almacén "meta" (JSON pequeño, se reescribe en cada guardado)
-// Así guardar la sesión es barato: nunca se vuelven a codificar ni copiar las fotos.
+// Low-level persistence.
+//  - Lightweight settings → localStorage
+//  - Images (Blobs) → IndexedDB "assets" store (written ONCE, when created)
+//  - Session metadata → IndexedDB "meta" store (small JSON, rewritten on every save)
+// Saving the session is cheap: photos are never re-encoded or copied again.
 
 const DB_NAME = 'ScrapStudio';
 const DB_VERSION = 1;
@@ -25,7 +25,7 @@ function promisifyRequest(req) {
 function transactionDone(tx) {
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
-    tx.onabort = tx.onerror = () => reject(tx.error || new DOMException('Transacción abortada', 'AbortError'));
+    tx.onabort = tx.onerror = () => reject(tx.error || new DOMException('Transaction aborted', 'AbortError'));
   });
 }
 
@@ -33,7 +33,7 @@ export function openDB() {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
     if (!('indexedDB' in globalThis)) {
-      reject(new Error('IndexedDB no disponible'));
+      reject(new Error('IndexedDB is not available'));
       return;
     }
     const req = indexedDB.open(DB_NAME, DB_VERSION);
@@ -44,7 +44,7 @@ export function openDB() {
     };
     req.onsuccess = () => {
       const db = req.result;
-      // Otra pestaña con una versión más nueva necesita actualizar el esquema
+      // Another tab with a newer version needs to upgrade the schema
       db.onversionchange = () => { db.close(); dbPromise = null; };
       db.onclose = () => { dbPromise = null; };
       resolve(db);
@@ -72,8 +72,8 @@ export async function loadSessionMeta() {
 }
 
 /**
- * Escribe los metadatos y, en la MISMA transacción, borra las imágenes huérfanas.
- * `getKeepSet` se evalúa dentro de la transacción para usar el estado más reciente.
+ * Writes the metadata and, in the SAME transaction, deletes orphaned images.
+ * `getKeepSet` is evaluated inside the transaction so it sees the latest state.
  */
 export async function writeSession(meta, getKeepSet) {
   const db = await openDB();
@@ -101,26 +101,26 @@ export async function requestPersistentStorage() {
     if (navigator.storage?.persist && !(await navigator.storage.persisted())) {
       await navigator.storage.persist();
     }
-  } catch { /* no soportado */ }
+  } catch { /* not supported */ }
 }
 
 export function isQuotaError(err) {
   return !!err && (err.name === 'QuotaExceededError' || err.code === 22 || /quota/i.test(err.message || ''));
 }
 
-// --- Base de datos de la versión anterior (todo en data URLs) ---
+// --- Database from the previous single-file version (everything as data URLs) ---
 export async function readLegacySession() {
   try {
     if (typeof indexedDB.databases === 'function') {
       const list = await indexedDB.databases();
       if (!list.some((d) => d.name === LEGACY_DB_NAME)) return null;
     }
-  } catch { /* seguir intentando abrirla */ }
+  } catch { /* keep trying to open it */ }
 
   return new Promise((resolve) => {
     let req;
     try { req = indexedDB.open(LEGACY_DB_NAME); } catch { resolve(null); return; }
-    // Si no existía, abortar la creación para no dejar una base vacía
+    // If it didn't exist, abort the creation so no empty database is left behind
     req.onupgradeneeded = (e) => {
       if (e.oldVersion === 0) req.transaction.abort();
     };
@@ -136,14 +136,14 @@ export async function readLegacySession() {
 }
 
 export function deleteLegacyDB() {
-  try { indexedDB.deleteDatabase(LEGACY_DB_NAME); } catch { /* nada */ }
+  try { indexedDB.deleteDatabase(LEGACY_DB_NAME); } catch { /* nothing to do */ }
 }
 
-// --- Ajustes ---
+// --- Settings ---
 export function loadSettings() {
   try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null'); } catch { return null; }
 }
 
 export function saveSettings(settings) {
-  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* modo privado / lleno */ }
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* private mode / full */ }
 }

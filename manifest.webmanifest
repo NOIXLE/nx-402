@@ -1,9 +1,9 @@
 {
   "id": "./",
-  "name": "Scrap Studio — Estudio de Recortes de Papel",
+  "name": "Scrap Studio — Paper Cutout Studio",
   "short_name": "Scrap Studio",
-  "description": "Recorta fotos con efecto de papel rasgado y compón collages con transparencia real. Funciona sin conexión.",
-  "lang": "es",
+  "description": "Cut photos into torn-paper scraps and build collages with real transparency. Works offline.",
+  "lang": "en",
   "dir": "ltr",
   "start_url": "./",
   "scope": "./",

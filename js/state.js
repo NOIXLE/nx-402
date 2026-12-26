@@ -1,5 +1,5 @@
-// Estado global de la aplicación (en memoria).
-// Lo que se persiste está definido en session.js (snapshot()).
+// Global in-memory application state.
+// What gets persisted is defined in session.js (snapshot()).
 
 export const SETTINGS_DEFAULTS = Object.freeze({
   theme: 'dark',
@@ -12,12 +12,15 @@ export const SETTINGS_DEFAULTS = Object.freeze({
   boardBg: 'checker-dark'
 });
 
-export const state = {
-  mode: 'tear',            // 'tear' (Cortar) | 'canvas' (Lienzo)
-  sidebarOpen: true,
-  viewRotation: 0,         // radianes; solo visual, no afecta a la exportación
+export const BOARD_DEFAULT = Object.freeze({ w: 1200, h: 900 });
+export const BOARD_LIMITS = Object.freeze({ min: 100, max: 8000 });
 
-  // --- Modo Cortar ---
+export const state = {
+  mode: 'tear',            // 'tear' (Cut) | 'canvas' (Canvas)
+  sidebarOpen: true,
+  viewRotation: 0,         // radians; visual only, does not affect export
+
+  // --- Cut mode ---
   sources: [],             // { id, name, assetId, img, url, w, h }
   activeSourceId: null,
   nextSourceId: 1,
@@ -35,19 +38,19 @@ export const state = {
   panOrigin: { x: 0, y: 0 },
   lassoPoints: [],
 
-  // --- Historial ---
+  // --- Cutout history ---
   history: [],             // { id, assetId, rawPoints, seed, sourceId }
   selectedId: null,
   nextId: 1,
 
-  // --- Modo Lienzo ---
-  boardW: 1200,
-  boardH: 900,
+  // --- Canvas mode ---
+  boardW: BOARD_DEFAULT.w,
+  boardH: BOARD_DEFAULT.h,
   boardBg: SETTINGS_DEFAULTS.boardBg,
   boardScale: 0.72,
   boardOffsetX: 0,
   boardOffsetY: 0,
-  layers: [],              // ver board.js → createLayer()
+  layers: [],              // see board.js → addLayerFromAsset()
   nextLayerId: 1,
   selectedLayerId: null,
   selectedLayerIds: [],
@@ -60,13 +63,13 @@ export const state = {
   marqueeRect: null,
   dragReorderId: null,
 
-  // --- Gestos táctiles ---
+  // --- Touch gestures ---
   pointers: new Map(),     // pointerId → { x, y }
   pinch: null,
   gestureLocked: false,
 
-  // --- Ciclo de vida ---
-  restored: false          // true cuando la sesión guardada terminó de cargarse
+  // --- Lifecycle ---
+  restored: false          // true once the saved session has finished loading
 };
 
 export function getActiveSource() {
@@ -79,4 +82,9 @@ export function findLayer(id) {
 
 export function getSelectedUnlockedLayers() {
   return state.layers.filter((l) => state.selectedLayerIds.includes(l.id) && !l.locked);
+}
+
+/** True while the user is in the middle of a lasso, pan or layer drag. */
+export function isInteracting() {
+  return state.isDrawing || state.isPanning || !!state.dragMode || !!state.pinch;
 }

@@ -1,11 +1,13 @@
-// Guardado / restauración de la sesión (fotos, historial y capas).
-//  - scheduleSave(): guardado con debounce tras cada cambio
-//  - flushSave(): guardado inmediato (al ocultar/cerrar la página o antes de actualizar)
-//  - Los guardados se encadenan, así que nunca se escriben fuera de orden
-//  - No se guarda nada hasta terminar de restaurar (no se pisa la sesión previa)
-import { state } from './state.js';
+// Saving / restoring the session (photos, history, layers, canvas).
+//  - scheduleSave(): debounced save after every change
+//  - flushSave(): immediate save (page hidden/closed, or before an update)
+//  - Saves are chained, so they are never written out of order
+//  - Nothing is saved until the restore finishes (the previous session is never clobbered)
+import { state, BOARD_DEFAULT, BOARD_LIMITS } from './state.js';
+import { clamp } from './utils.js';
 import * as storage from './storage.js';
 import { registerBlob, restoreAsset, getAsset, liveAssetIds, pruneAssets, clearAssets, reportStorageError } from './assets.js';
+import { undoAssetIds } from './undo.js';
 
 const SCHEMA_VERSION = 3;
 const SAVE_DELAY_MS = 400;
@@ -18,8 +20,9 @@ let resolveRestored;
 const restoredPromise = new Promise((resolve) => { resolveRestored = resolve; });
 export const whenRestored = () => restoredPromise;
 
+/** Every asset still needed: by the document itself or by an undo/redo step. */
 export function referencedAssetIds() {
-  const ids = new Set();
+  const ids = undoAssetIds();
   for (const s of state.sources) ids.add(s.assetId);
   for (const x of state.history) ids.add(x.assetId);
   for (const l of state.layers) ids.add(l.assetId);
@@ -44,6 +47,8 @@ function snapshot() {
     nextLayerId: state.nextLayerId,
     selectedLayerId: state.selectedLayerId,
     boardBg: state.boardBg,
+    boardW: state.boardW,
+    boardH: state.boardH,
     updatedAt: Date.now()
   };
 }
@@ -60,7 +65,7 @@ export function flushSave() {
   saveTimer = 0;
   if (!state.restored || !dirty) return saveChain;
   dirty = false;
-  // Liberar primero lo que ya no se usa; el snapshot se toma en este mismo tick
+  // Release unused assets first; the snapshot is taken in this same tick
   pruneAssets(referencedAssetIds());
   const meta = snapshot();
   saveChain = saveChain
@@ -70,13 +75,13 @@ export function flushSave() {
       return keep;
     }))
     .catch((err) => {
-      dirty = true; // reintentar en el siguiente guardado
+      dirty = true; // retry on the next save
       reportStorageError(err);
     });
   return saveChain;
 }
 
-// --- Restauración ---
+// --- Restore ---
 async function migrateLegacySession() {
   const legacy = await storage.readLegacySession();
   if (!legacy) return null;
@@ -99,7 +104,7 @@ async function migrateLegacySession() {
     const sources = [];
     for (const s of legacy.sources || []) {
       const assetId = await assetFor(s.dataUrl);
-      if (assetId) sources.push({ id: s.id, name: s.name || 'Foto', assetId });
+      if (assetId) sources.push({ id: s.id, name: s.name || 'Photo', assetId });
     }
     const history = [];
     for (const x of legacy.history || []) {
@@ -131,35 +136,40 @@ async function migrateLegacySession() {
     storage.deleteLegacyDB();
     return meta;
   } catch (err) {
-    console.warn('[Scrap Studio] No se pudo migrar la sesión anterior', err);
+    console.warn('[Scrap Studio] Could not migrate the previous session', err);
     return null;
   }
 }
 
 const maxId = (list) => list.reduce((m, x) => Math.max(m, x.id || 0), 0);
+const boardSide = (v, fallback) => (Number.isFinite(v) ? clamp(Math.round(v), BOARD_LIMITS.min, BOARD_LIMITS.max) : fallback);
 
 /**
- * Restaura la sesión en `state`. Devuelve true si había algo que restaurar.
- * La UI (pestañas, historial, capas) la refresca quien llama.
+ * Restores the session into `state`. Returns true if there was anything to restore.
+ * The caller refreshes the UI (tabs, history, layers).
  */
 export async function restoreSession() {
   let restoredAny = false;
+  let hadSession = false;
   try {
     let meta = null;
-    try { meta = await storage.loadSessionMeta(); } catch { /* IndexedDB no disponible */ }
+    try { meta = await storage.loadSessionMeta(); } catch { /* IndexedDB unavailable */ }
     if (!meta) meta = await migrateLegacySession();
     if (!meta) return false;
+    hadSession = true;
 
     if (meta.boardBg) state.boardBg = meta.boardBg;
+    state.boardW = boardSide(meta.boardW, BOARD_DEFAULT.w);
+    state.boardH = boardSide(meta.boardH, BOARD_DEFAULT.h);
 
-    // Cargar todas las imágenes en paralelo
+    // Load every image in parallel
     const all = [...(meta.sources || []), ...(meta.history || []), ...(meta.layers || [])];
     const uniqueIds = [...new Set(all.map((x) => x.assetId).filter(Boolean))];
     await Promise.all(uniqueIds.map((id) => restoreAsset(id).catch(() => null)));
 
     state.sources = (meta.sources || []).flatMap((s) => {
       const a = getAsset(s.assetId);
-      return a ? [{ id: s.id, name: s.name || 'Foto', assetId: s.assetId, img: a.img, url: a.url, w: a.w, h: a.h }] : [];
+      return a ? [{ id: s.id, name: s.name || 'Photo', assetId: s.assetId, img: a.img, url: a.url, w: a.w, h: a.h }] : [];
     });
     state.nextSourceId = Math.max(meta.nextSourceId || 1, maxId(state.sources) + 1);
 
@@ -184,15 +194,17 @@ export async function restoreSession() {
     }
     return restoredAny;
   } catch (err) {
-    console.warn('[Scrap Studio] No se pudo restaurar la sesión', err);
+    console.warn('[Scrap Studio] Could not restore the session', err);
     return false;
   } finally {
     state.restored = true;
     resolveRestored();
+    // One cleanup pass: drops images that only the previous visit's undo history was keeping
+    if (hadSession) scheduleSave(4000);
   }
 }
 
-/** Borra todo lo persistido (la UI la reinicia quien llama). */
+/** Deletes everything persisted (the caller resets the UI). */
 export async function clearPersistedSession() {
   clearTimeout(saveTimer);
   dirty = false;

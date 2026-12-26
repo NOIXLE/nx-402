@@ -1,19 +1,24 @@
-// Punto de entrada: carga ajustes, conecta controles, restaura la sesión y activa la PWA.
+// Entry point: loads settings, wires up controls, restores the session and enables the PWA.
 import { els } from './dom.js';
-import { state, SETTINGS_DEFAULTS } from './state.js';
+import { state, SETTINGS_DEFAULTS, BOARD_DEFAULT } from './state.js';
 import { isImageFile } from './utils.js';
 import * as storage from './storage.js';
 import {
   showToast, setStatus, applySettings, persistSettings, updateSliderLabels,
   syncBgSwatches, updateActionButtons
 } from './ui.js';
-import { restoreSession, scheduleSave, flushSave, clearPersistedSession } from './session.js';
-import { initViewport, requestRender, fitActive, zoomCenter, setViewRotation } from './viewport.js';
-import { initSourceTabs, renderSourceTabs, switchActiveSource, closeSource, addSourceFiles } from './tear-mode.js';
-import { initHistory, renderHistory, undoLastCutout, rerollSelected } from './history.js';
+import { restoreSession, flushSave, clearPersistedSession } from './session.js';
 import {
-  initBoard, renderLayersList, syncSelectedLayerControls, addReferenceFiles,
-  exportBoardPng, toggleSelectedLock, setSelectedOpacity, deleteSelectedLayers
+  undo, redo, beginGesture, endGesture, hasPendingGesture,
+  clearUndoHistory, setUndoApplyHandler, updateUndoButtons
+} from './undo.js';
+import { initViewport, requestRender, fitActive, fitBoard, zoomCenter, setViewRotation } from './viewport.js';
+import { initSourceTabs, renderSourceTabs, switchActiveSource, syncActiveSource, closeSource, addSourceFiles } from './tear-mode.js';
+import { initHistory, renderHistory, rerollSelected } from './history.js';
+import {
+  initBoard, renderLayersList, syncSelectedLayerControls, refreshLayersUI, addReferenceFiles,
+  exportBoardPng, toggleSelectedLock, setSelectedOpacity, deleteSelectedLayers,
+  setBoardBackground, syncBoardSizeControls
 } from './board.js';
 import { initInput } from './input.js';
 import { setMode, setTool, toggleTheme, toggleSidebar } from './modes.js';
@@ -24,7 +29,7 @@ function wireControls() {
   els.modeTearBtn.addEventListener('click', () => setMode('tear'));
   els.modeCanvasBtn.addEventListener('click', () => setMode('canvas'));
 
-  // Abrir fotos / referencias
+  // Open photos / references
   const openPicker = () => els.fileInput.click();
   els.btnUpload.addEventListener('click', openPicker);
   els.btnEmptyUpload.addEventListener('click', openPicker);
@@ -45,7 +50,7 @@ function wireControls() {
   });
   els.btnExportPng.addEventListener('click', exportBoardPng);
 
-  // Vista
+  // View
   els.btnZoomIn.addEventListener('click', () => zoomCenter(1.2));
   els.btnZoomOut.addEventListener('click', () => zoomCenter(1 / 1.2));
   els.btnFit.addEventListener('click', fitActive);
@@ -55,7 +60,11 @@ function wireControls() {
   els.btnViewRotRight.addEventListener('click', () => setViewRotation(state.viewRotation + Math.PI / 12));
   els.btnViewRotReset.addEventListener('click', () => setViewRotation(0));
 
-  // Herramientas y ajustes de rasgado
+  // Undo / redo
+  els.btnUndo.addEventListener('click', undo);
+  els.btnRedo.addEventListener('click', redo);
+
+  // Tools and tear settings
   els.toolLasso.addEventListener('click', () => setTool('lasso'));
   els.toolPan.addEventListener('click', () => setTool('pan'));
   [els.sliderRoughness, els.sliderBorder, els.sliderFibers, els.sliderNoise, els.sliderShadow].forEach((slider) => {
@@ -67,42 +76,58 @@ function wireControls() {
   });
   els.chkAutoCopy.addEventListener('change', persistSettings);
 
-  // Lienzo
+  // Canvas
   els.bgSwatches.addEventListener('click', (e) => {
     const btn = e.target.closest('.bg-swatch');
     if (!btn) return;
-    state.boardBg = btn.dataset.bg;
+    setBoardBackground(btn.dataset.bg);
     syncBgSwatches();
-    requestRender();
     persistSettings();
-    scheduleSave();
   });
-  els.sliderLayerOpacity.addEventListener('input', () => setSelectedOpacity(parseInt(els.sliderLayerOpacity.value, 10)));
+  // One undo step per opacity drag (not one per slider tick)
+  els.sliderLayerOpacity.addEventListener('input', () => {
+    if (!hasPendingGesture()) beginGesture();
+    setSelectedOpacity(parseInt(els.sliderLayerOpacity.value, 10));
+  });
+  els.sliderLayerOpacity.addEventListener('change', () => endGesture('Layer opacity'));
   els.btnLayerLock.addEventListener('click', toggleSelectedLock);
   els.btnLayerDelete.addEventListener('click', deleteSelectedLayers);
 
-  // Historial
+  // History
   els.btnReroll.addEventListener('click', rerollSelected);
-  els.btnUndo.addEventListener('click', undoLastCutout);
   els.btnClearHistory.addEventListener('click', clearEverything);
   els.btnClearCanvas.addEventListener('click', () => {
     if (state.activeSourceId != null) closeSource(state.activeSourceId);
   });
 }
 
+/** Refreshes the whole UI after an undo/redo step replaced the document. */
+function onUndoApplied({ activeSourceId, sizeChanged }) {
+  syncActiveSource(activeSourceId);
+  renderHistory();
+  refreshLayersUI();
+  syncBgSwatches();
+  syncBoardSizeControls();
+  persistSettings();
+  if (sizeChanged && state.mode === 'canvas') fitBoard();
+  else requestRender();
+}
+
 async function clearEverything() {
-  const ok = window.confirm('¿Borrar todas las fotos, recortes y capas guardadas? Esta acción no se puede deshacer.');
+  const ok = window.confirm('Delete all saved photos, cutouts and layers? This cannot be undone.');
   if (!ok) return;
+  clearUndoHistory();
   await clearPersistedSession();
 
   Object.assign(state, {
     history: [], selectedId: null, nextId: 1,
     layers: [], selectedLayerId: null, selectedLayerIds: [], nextLayerId: 1,
     sources: [], activeSourceId: null, nextSourceId: 1,
-    image: null, imgW: 0, imgH: 0, lassoPoints: [], isDrawing: false
+    image: null, imgW: 0, imgH: 0, lassoPoints: [], isDrawing: false,
+    boardW: BOARD_DEFAULT.w, boardH: BOARD_DEFAULT.h
   });
   setViewRotation(0);
-  // Restablecer ajustes conservando el tema elegido
+  // Reset settings but keep the chosen theme
   applySettings({ ...SETTINGS_DEFAULTS, theme: els.html.dataset.theme });
   persistSettings();
 
@@ -111,14 +136,15 @@ async function clearEverything() {
   renderHistory();
   renderLayersList();
   syncSelectedLayerControls();
+  syncBoardSizeControls();
   updateActionButtons();
-  requestRender();
-  setStatus('Caché limpia');
-  showToast('Caché y sesión eliminadas', 'info');
+  fitActive();
+  setStatus('Cache cleared');
+  showToast('Cache and session cleared', 'info');
 }
 
 function wireLifecycle() {
-  // Guardar al ocultar/cerrar (pagehide no rompe la bfcache, a diferencia de beforeunload)
+  // Save when hidden/closed (pagehide doesn't break the bfcache, unlike beforeunload)
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushSave();
   });
@@ -134,12 +160,16 @@ async function init() {
   initInput();
   wireControls();
   wireLifecycle();
+  setUndoApplyHandler(onUndoApplied);
   renderHistory();
   renderLayersList();
   syncSelectedLayerControls();
+  syncBoardSizeControls();
+  updateUndoButtons();
   initPWA();
 
   const restored = await restoreSession();
+  syncBoardSizeControls();
   if (restored) {
     syncBgSwatches();
     if (state.activeSourceId != null) switchActiveSource(state.activeSourceId);
@@ -149,10 +179,10 @@ async function init() {
     syncSelectedLayerControls();
     updateActionButtons();
     requestRender();
-    showToast('Sesión restaurada', 'info');
+    showToast('Session restored', 'info');
   }
 
-  // Imágenes abiertas con "Abrir con… Scrap Studio" (PWA instalada en escritorio)
+  // Images opened via "Open with… Scrap Studio" (installed desktop PWA)
   setupLaunchQueue((files) => {
     const images = files.filter(isImageFile);
     if (!images.length) return;

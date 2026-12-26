@@ -1,17 +1,17 @@
 /* Scrap Studio: service worker
  *
- * Dos modos:
- *  - Publicado con GitHub Actions: el workflow sustituye BUILD_ID por el commit.
- *    → La app se sirve desde la caché (arranque instantáneo y offline). Cada
- *      despliegue crea una caché nueva y la app muestra «Nueva versión disponible».
- *  - Sin estampar (BUILD_ID = 'dev': local o "Deploy from branch"):
- *    → Red primero con respaldo en caché: siempre lo último cuando hay
- *      conexión y sigue funcionando sin ella.
+ * Two modes:
+ *  - Deployed by GitHub Actions: the workflow replaces BUILD_ID with the commit.
+ *    → The app is served from the cache (instant start, works offline). Each
+ *      deploy creates a fresh cache and the app shows "New version available".
+ *  - Unstamped (local, or "Deploy from a branch"):
+ *    → Network-first with cache fallback: always the latest files when
+ *      online, and it keeps working offline.
  *
- * Si añades un archivo a la app, añádelo a PRECACHE.
- * `node tools/verify-precache.mjs` lo comprueba (y también el workflow).
+ * When you add a file to the app, add it to PRECACHE.
+ * `node tools/verify-precache.mjs` checks this (so does the deploy workflow).
  */
-const CACHE_VERSION = '2.0.0';
+const CACHE_VERSION = '2.1.0';
 const BUILD_ID = 'dev';
 const IS_DEV = BUILD_ID === 'dev';
 
@@ -35,6 +35,7 @@ const PRECACHE = [
   'js/storage.js',
   'js/assets.js',
   'js/session.js',
+  'js/undo.js',
   'js/viewport.js',
   'js/halftone.js',
   'js/tear-engine.js',
@@ -53,18 +54,18 @@ const PRECACHE = [
 ];
 
 // ---------------------------------------------------------------------------
-// Instalación: precachear la app (saltando la caché HTTP) y las fuentes
+// Install: precache the app (bypassing the HTTP cache) and the fonts
 // ---------------------------------------------------------------------------
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(SHELL_CACHE);
     await cache.addAll(PRECACHE.map((url) => new Request(url, { cache: 'reload' })));
-    await precacheFonts(cache).catch(() => { /* sin conexión a Google Fonts: se cachearán al usarse */ });
+    await precacheFonts(cache).catch(() => { /* Google Fonts unreachable: cached on first use instead */ });
     if (IS_DEV) await self.skipWaiting();
   })());
 });
 
-/** Lee los <link> de Google Fonts de index.html y guarda el CSS y los .woff2 (latin). */
+/** Reads the Google Fonts <link>s from index.html and caches the CSS + latin .woff2 files. */
 async function precacheFonts(shellCache) {
   const indexRes = await shellCache.match('index.html');
   if (!indexRes) return;
@@ -78,7 +79,7 @@ async function precacheFonts(shellCache) {
     if (!res.ok) return;
     await fontCache.put(cssUrl, res.clone());
     const css = await res.text();
-    // Cada @font-face va precedido de /* subset */; basta con latin y latin-ext
+    // Each @font-face is preceded by /* subset */; latin and latin-ext are enough
     const blocks = css.split('@font-face');
     const fontUrls = new Set();
     for (let i = 1; i < blocks.length; i++) {
@@ -96,7 +97,7 @@ async function precacheFonts(shellCache) {
 }
 
 // ---------------------------------------------------------------------------
-// Activación: borrar cachés de versiones anteriores (solo las de esta app)
+// Activate: delete caches from previous versions (only this app's)
 // ---------------------------------------------------------------------------
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
@@ -113,7 +114,7 @@ self.addEventListener('message', (event) => {
 });
 
 // ---------------------------------------------------------------------------
-// Peticiones
+// Requests
 // ---------------------------------------------------------------------------
 self.addEventListener('fetch', (event) => {
   const { request } = event;
@@ -165,7 +166,7 @@ async function navigationCacheFirst(request) {
 async function networkFirst(request, isNavigation) {
   const cache = await caches.open(SHELL_CACHE);
   try {
-    // 'no-cache' revalida con el servidor (304 si no cambió) en vez de usar la caché HTTP
+    // 'no-cache' revalidates with the server (304 if unchanged) instead of trusting the HTTP cache
     const res = isNavigation ? await fetch(request) : await fetch(request, { cache: 'no-cache' });
     if (res.ok) cache.put(request, res.clone()).catch(() => {});
     return res;

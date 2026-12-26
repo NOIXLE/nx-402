@@ -1,5 +1,5 @@
-// PWA: registro del service worker, aviso de nueva versión, botón Instalar,
-// estado de conexión y apertura de archivos desde el sistema (file_handlers).
+// PWA: service worker registration, "new version" prompt, Install button,
+// connection status and opening files from the OS (file_handlers).
 import { els } from './dom.js';
 import { showToast, setOnlineIndicator } from './ui.js';
 import { flushSave } from './session.js';
@@ -18,12 +18,12 @@ function registerServiceWorker() {
   let lastCheck = Date.now();
 
   const promptUpdate = (worker) => {
-    showToast('Nueva versión disponible', 'info', {
+    showToast('New version available', 'info', {
       action: {
-        label: 'Actualizar',
+        label: 'Update',
         onClick: async () => {
           updateRequested = true;
-          await flushSave(); // no perder cambios pendientes al recargar
+          await flushSave(); // don't lose pending changes on reload
           worker.postMessage({ type: 'SKIP_WAITING' });
         }
       }
@@ -31,7 +31,7 @@ function registerServiceWorker() {
   };
 
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!updateRequested) return; // primera instalación: no recargar
+    if (!updateRequested) return; // first install: don't reload
     updateRequested = false;
     window.location.reload();
   });
@@ -48,14 +48,14 @@ function registerServiceWorker() {
         });
       });
 
-      // Buscar actualizaciones al volver a la app (útil en la PWA instalada, que rara vez recarga)
+      // Check for updates when returning to the app (installed PWAs rarely reload)
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState !== 'visible' || Date.now() - lastCheck < UPDATE_CHECK_INTERVAL_MS) return;
         lastCheck = Date.now();
         reg.update().catch(() => {});
       });
     } catch (err) {
-      console.warn('[Scrap Studio] No se pudo registrar el service worker', err);
+      console.warn('[Scrap Studio] Service worker registration failed', err);
     }
   };
 
@@ -63,7 +63,7 @@ function registerServiceWorker() {
   else window.addEventListener('load', register, { once: true });
 }
 
-// --- Botón Instalar ---
+// --- Install button ---
 function setupInstallPrompt() {
   let deferred = null;
   window.addEventListener('beforeinstallprompt', (e) => {
@@ -81,24 +81,24 @@ function setupInstallPrompt() {
   window.addEventListener('appinstalled', () => {
     deferred = null;
     els.btnInstallApp.classList.add('hidden-section');
-    showToast('Scrap Studio instalada', 'success');
+    showToast('Scrap Studio installed', 'success');
   });
 }
 
-// --- Conexión ---
+// --- Connection ---
 function setupConnectivity() {
   setOnlineIndicator(navigator.onLine);
   window.addEventListener('offline', () => {
     setOnlineIndicator(false);
-    showToast('Sin conexión: todo sigue funcionando', 'warn');
+    showToast("You're offline: everything still works", 'warn');
   });
   window.addEventListener('online', () => {
     setOnlineIndicator(true);
-    showToast('Conexión restablecida', 'info');
+    showToast('Back online', 'info');
   });
 }
 
-// --- Abrir imágenes con Scrap Studio desde el sistema (PWA de escritorio) ---
+// --- "Open with Scrap Studio" from the OS (installed desktop PWA) ---
 export function setupLaunchQueue(onFiles) {
   if (!('launchQueue' in window)) return;
   window.launchQueue.setConsumer(async (params) => {

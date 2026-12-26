@@ -1,4 +1,4 @@
-// UI compartida: toasts, estado, sliders, ajustes y botones dependientes del estado.
+// Shared UI: toasts, status, sliders, settings and state-dependent buttons.
 import { els, h } from './dom.js';
 import { state, SETTINGS_DEFAULTS } from './state.js';
 import { saveSettings } from './storage.js';
@@ -6,8 +6,9 @@ import { saveSettings } from './storage.js';
 const MAX_TOASTS = 4;
 
 /**
- * Muestra un aviso. El mensaje se inserta como texto (seguro con nombres de archivo).
- * options.action = { label, onClick } añade un botón; options.duration = 0 lo hace persistente.
+ * Shows a toast. The message is inserted as text (safe with file names).
+ * options.action = { label, onClick } adds a button; options.duration = 0 keeps it open.
+ * Returns a function that dismisses the toast.
  */
 export function showToast(msg, type = 'info', { action = null, duration } = {}) {
   const toast = h('div', { class: `toast ${type}${action ? ' has-action' : ''}` },
@@ -26,7 +27,7 @@ export function showToast(msg, type = 'info', { action = null, duration } = {}) 
   }
   els.toastStack.append(toast);
 
-  // Limitar la pila: descartar los avisos sin acción más antiguos
+  // Cap the stack: drop the oldest toasts that have no action
   const plain = [...els.toastStack.querySelectorAll('.toast:not(.has-action):not(.leaving)')];
   plain.slice(0, Math.max(0, plain.length - MAX_TOASTS)).forEach((t) => t.remove());
 
@@ -39,9 +40,13 @@ export function setStatus(text) {
   els.statusText.textContent = text;
 }
 
+export function layerCountLabel() {
+  return `${state.layers.length} layer${state.layers.length === 1 ? '' : 's'}`;
+}
+
 export function setOnlineIndicator(online) {
   els.statusDot.classList.toggle('offline', !online);
-  els.statusDot.title = online ? 'En línea' : 'Sin conexión (funciona offline)';
+  els.statusDot.title = online ? 'Online' : 'Offline (everything still works)';
 }
 
 export function updateSliderFill(slider) {
@@ -88,7 +93,7 @@ export function applyTheme(theme) {
   if (els.themeColorMeta) els.themeColorMeta.content = t === 'dark' ? '#0e0e10' : '#f5f5f7';
 }
 
-// --- Ajustes (localStorage) ---
+// --- Settings (localStorage) ---
 export function collectSettings() {
   return {
     theme: els.html.dataset.theme,
@@ -120,9 +125,8 @@ export function persistSettings() {
   saveSettings(collectSettings());
 }
 
-/** Habilita/deshabilita botones según el estado actual. */
+/** Enables/disables buttons based on the current state (undo/redo live in undo.js). */
 export function updateActionButtons() {
-  els.btnUndo.disabled = state.history.length === 0;
   els.btnReroll.disabled = !state.history.some((x) => x.id === state.selectedId);
   els.btnClearHistory.disabled = !(state.history.length || state.sources.length || state.layers.length);
   els.btnClearCanvas.disabled = state.activeSourceId == null;

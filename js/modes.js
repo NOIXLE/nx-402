@@ -1,7 +1,7 @@
-// Cambio de modo, herramienta, tema y panel lateral.
+// Mode, tool, theme and side panel switching.
 import { els } from './dom.js';
 import { state } from './state.js';
-import { setStatus, applyTheme, persistSettings } from './ui.js';
+import { setStatus, applyTheme, persistSettings, layerCountLabel } from './ui.js';
 import { fitImage, fitBoard, fitActive, requestRender, redrawBackground, updateZoomUI } from './viewport.js';
 import { renderSourceTabs } from './tear-mode.js';
 
@@ -25,12 +25,12 @@ export function setMode(nextMode) {
   els.mainCanvas.className = '';
   if (isTear) {
     els.mainCanvas.classList.toggle('mode-pan', state.tool === 'pan' || state.isSpaceDown);
-    setStatus(state.image ? `${state.imgW}×${state.imgH}` : 'Listo');
+    setStatus(state.image ? `${state.imgW}×${state.imgH}` : 'Ready');
     fitImage();
   } else {
     els.mainCanvas.classList.add('mode-canvas');
     fitBoard();
-    setStatus(`${state.layers.length} capa${state.layers.length === 1 ? '' : 's'}`);
+    setStatus(layerCountLabel());
   }
   updateZoomUI();
 }
@@ -43,7 +43,7 @@ export function setTool(tool) {
   els.toolPan.setAttribute('aria-pressed', String(tool === 'pan'));
   if (state.mode === 'tear') {
     els.mainCanvas.classList.toggle('mode-pan', tool === 'pan' || state.isSpaceDown);
-    setStatus(tool === 'lasso' ? 'Lazo listo' : 'Modo mover');
+    setStatus(tool === 'lasso' ? 'Lasso ready' : 'Pan mode');
   }
 }
 
@@ -58,6 +58,7 @@ export function toggleSidebar() {
   state.sidebarOpen = !state.sidebarOpen;
   els.sidebar.classList.toggle('collapsed', !state.sidebarOpen);
   els.sidebar.inert = !state.sidebarOpen;
+  els.appViewport.classList.toggle('sidebar-collapsed', !state.sidebarOpen);
   els.emptyStage.classList.toggle('expanded', !state.sidebarOpen);
   els.sourceTabsBar.classList.toggle('expanded', !state.sidebarOpen);
   els.btnToggleSidebar.setAttribute('aria-expanded', String(state.sidebarOpen));

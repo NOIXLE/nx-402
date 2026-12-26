@@ -1,15 +1,16 @@
-// Modo Cortar: fotos fuente (pestañas), render de la foto + lazo y creación de recortes.
+// Cut mode: source photos (tabs), photo + lasso rendering and cutout creation.
 import { els, h, icon } from './dom.js';
 import { state, getActiveSource } from './state.js';
 import { isImageFile, canvasToBlob, copyImageToClipboard } from './utils.js';
 import { showToast, setStatus, getParams, updateActionButtons } from './ui.js';
 import { registerBlob } from './assets.js';
 import { scheduleSave, whenRestored } from './session.js';
+import { checkpoint } from './undo.js';
 import { applyViewTransform, fitImage, requestRender } from './viewport.js';
 import { generateScrapCanvas } from './tear-engine.js';
 import { renderHistory } from './history.js';
 
-// --- Render ---
+// --- Rendering ---
 export function renderTear(ctx, view) {
   ctx.clearRect(0, 0, view.w, view.h);
   if (!state.image) return;
@@ -43,7 +44,7 @@ export function renderTear(ctx, view) {
   ctx.restore();
 }
 
-// --- Pestañas de fotos fuente ---
+// --- Source photo tabs ---
 export function renderSourceTabs() {
   const bar = els.sourceTabsBar;
   if (state.sources.length === 0) {
@@ -61,7 +62,7 @@ export function renderSourceTabs() {
   },
   h('img', { src: src.url, alt: '', draggable: false, decoding: 'async' }),
   h('span', { class: 'source-tab-name' }, src.name),
-  h('span', { class: 'source-tab-close', role: 'button', 'aria-label': `Cerrar ${src.name}`, title: 'Cerrar foto' }, icon('close'))
+  h('span', { class: 'source-tab-close', role: 'button', 'aria-label': `Close ${src.name}`, title: 'Close photo' }, icon('close'))
   )));
   bar.querySelector('.source-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -96,24 +97,41 @@ export function switchActiveSource(id) {
   }
 }
 
-export function closeSource(id) {
-  state.sources = state.sources.filter((s) => s.id !== id);
-  if (state.activeSourceId === id) {
-    const next = state.sources[state.sources.length - 1];
-    if (next) {
-      switchActiveSource(next.id);
-    } else {
-      state.activeSourceId = null;
-      state.image = null;
-      if (state.mode === 'tear') els.emptyStage.classList.remove('hidden');
-      renderSourceTabs();
-      requestRender();
-      setStatus('Listo');
+/**
+ * Makes the UI match state.sources after they changed (close, undo/redo).
+ * Keeps the current view if the active photo didn't change.
+ */
+export function syncActiveSource(preferredId) {
+  const target = state.sources.find((s) => s.id === preferredId) || state.sources[state.sources.length - 1] || null;
+  if (!target) {
+    state.activeSourceId = null;
+    state.image = null;
+    state.imgW = 0;
+    state.imgH = 0;
+    if (state.mode === 'tear') {
+      els.emptyStage.classList.remove('hidden');
+      setStatus('Ready');
     }
-  } else {
     renderSourceTabs();
+    updateActionButtons();
+    requestRender();
+    return;
   }
-  updateActionButtons();
+  if (target.id === state.activeSourceId && state.image === target.img) {
+    renderSourceTabs();
+    updateActionButtons();
+    requestRender();
+    return;
+  }
+  switchActiveSource(target.id);
+}
+
+export function closeSource(id) {
+  if (!state.sources.some((s) => s.id === id)) return;
+  checkpoint('Close photo');
+  const wasActive = state.activeSourceId === id;
+  state.sources = state.sources.filter((s) => s.id !== id);
+  syncActiveSource(wasActive ? null : state.activeSourceId);
   scheduleSave();
 }
 
@@ -123,41 +141,42 @@ export async function addSourceFromBlob(blob, name, toastMsg) {
   try {
     asset = await registerBlob(blob);
   } catch {
-    showToast(`No se pudo leer: ${name}`, 'error');
+    showToast(`Couldn't read: ${name}`, 'error');
     return null;
   }
+  checkpoint('Open photo');
   const entry = { id: state.nextSourceId++, name, assetId: asset.id, img: asset.img, url: asset.url, w: asset.w, h: asset.h };
   state.sources.push(entry);
   switchActiveSource(entry.id);
   scheduleSave();
-  if (toastMsg !== false) showToast(toastMsg || `Cargada: ${name}`, 'success');
+  if (toastMsg !== false) showToast(toastMsg || `Opened: ${name}`, 'success');
   return entry;
 }
 
 export async function addSourceFiles(fileList) {
   const files = Array.from(fileList || []).filter(isImageFile);
   if (!files.length) {
-    showToast('Selecciona archivos de imagen válidos', 'error');
+    showToast('Choose valid image files', 'error');
     return;
   }
   if (files.length === 1) {
-    await addSourceFromBlob(files[0], files[0].name || 'Foto');
+    await addSourceFromBlob(files[0], files[0].name || 'Photo');
     return;
   }
   let loaded = 0;
   for (const f of files) {
-    if (await addSourceFromBlob(f, f.name || 'Foto', false)) loaded++;
+    if (await addSourceFromBlob(f, f.name || 'Photo', false)) loaded++;
   }
-  if (loaded) showToast(`${loaded} fotos cargadas`, 'success');
+  if (loaded) showToast(`${loaded} photos opened`, 'success');
 }
 
-// --- Recortes ---
+// --- Cutouts ---
 const roundPt = (p) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 });
 
 /**
- * Crea un recorte a partir del trazo (o lo regenera con nueva semilla si
- * existingItem viene dado). Se llama dentro del gesto del usuario para que
- * el auto-copiado funcione también en Safari.
+ * Creates a cutout from the lasso stroke (or re-rolls it with a new seed when
+ * existingItem is given). Called inside the user gesture so auto-copy also
+ * works in Safari.
  */
 export async function commitCutout(rawPoints, existingItem = null) {
   let src;
@@ -166,7 +185,7 @@ export async function commitCutout(rawPoints, existingItem = null) {
       ? state.sources.find((s) => s.id === existingItem.sourceId)
       : getActiveSource();
     if (!src) {
-      showToast('La foto original de este recorte ya no está abierta', 'warn');
+      showToast("This cutout's original photo is no longer open", 'warn');
       return;
     }
   } else {
@@ -177,8 +196,8 @@ export async function commitCutout(rawPoints, existingItem = null) {
   const seed = (Math.random() * 0x7fffffff) | 0;
   const canvas = generateScrapCanvas(src.img, src.w, src.h, rawPoints, seed, getParams());
   if (!canvas) {
-    showToast('Trazo demasiado pequeño', 'warn');
-    setStatus('Trazo demasiado pequeño');
+    showToast('Selection too small', 'warn');
+    setStatus('Selection too small');
     return;
   }
 
@@ -189,27 +208,31 @@ export async function commitCutout(rawPoints, existingItem = null) {
   try {
     asset = await registerBlob(await blobPromise);
   } catch {
-    showToast('No se pudo generar el recorte', 'error');
+    showToast("Couldn't create the cutout", 'error');
     return;
   }
 
   if (existingItem) {
-    if (!state.history.includes(existingItem)) return; // se borró mientras tanto
-    existingItem.assetId = asset.id;
-    existingItem.seed = seed;
+    // The item may have been deleted (or replaced by undo) in the meantime
+    const live = state.history.find((x) => x.id === existingItem.id);
+    if (!live) return;
+    checkpoint('Re-roll cutout');
+    live.assetId = asset.id;
+    live.seed = seed;
   } else {
+    checkpoint('Cutout');
     const entry = { id: state.nextId++, assetId: asset.id, rawPoints: rawPoints.map(roundPt), seed, sourceId: src.id };
     state.history.unshift(entry);
     state.selectedId = entry.id;
   }
   renderHistory();
   scheduleSave();
-  setStatus(existingItem ? 'Variación generada' : 'Recorte creado');
+  setStatus(existingItem ? 'New variation' : 'Cutout created');
 
   if (copyPromise) {
     const ok = await copyPromise;
-    showToast(ok ? 'Recorte creado y copiado' : 'Recorte guardado (no se pudo copiar)', ok ? 'success' : 'warn');
+    showToast(ok ? 'Cutout created and copied' : 'Cutout saved (copy failed)', ok ? 'success' : 'warn');
   } else {
-    showToast('Recorte guardado en historial', 'info');
+    showToast('Cutout saved to history', 'info');
   }
 }

@@ -1,5 +1,5 @@
 /* =========================================================================
-   LAYOUT: viewport, lienzos, barra superior, panel lateral, dock, dropzone
+   LAYOUT: viewport, canvases, top bar, side panel, dock, drop zone
    ========================================================================= */
 .app-viewport {
   position: relative;
@@ -47,7 +47,7 @@
   transition: background-color 0.22s var(--ease-out), border-color 0.22s var(--ease-out), transform 0.26s var(--ease-out), opacity 0.22s var(--ease-out);
 }
 
-/* --- Barra superior flotante --- */
+/* --- Floating top bar --- */
 .topbar {
   position: fixed;
   top: calc(var(--edge) + var(--safe-top));
@@ -102,7 +102,7 @@
 .topbar-center, .topbar-right { display: flex; align-items: center; gap: 6px; }
 .divider-v { width: 1px; height: 18px; border-left: 1px dotted var(--rule-dotted); margin: 0 2px; }
 
-/* --- Barra de múltiples fotos fuente (Modo Cortar) --- */
+/* --- Open source photos bar (Cut mode) --- */
 .source-tabs-bar {
   position: fixed;
   top: calc(78px + var(--safe-top));
@@ -121,7 +121,7 @@
 .source-tabs-bar::-webkit-scrollbar { height: 4px; }
 .source-tabs-bar::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 99px; }
 
-/* --- Panel derecho --- */
+/* --- Side panel --- */
 .sidebar {
   position: fixed;
   top: calc(80px + var(--safe-top));
@@ -145,16 +145,18 @@
 .panel-group { display: flex; flex-direction: column; gap: 16px; }
 .history-section { display: flex; flex-direction: column; flex: 1; }
 
-/* --- Dock inferior --- */
+/* --- Bottom dock --- */
 .bottom-dock {
   position: fixed;
   bottom: calc(var(--edge) + var(--safe-bottom));
   left: calc(var(--edge) + var(--safe-left));
   display: flex; align-items: center; gap: 4px; padding: 5px;
   border-radius: var(--radius-pill); z-index: 26;
+  transition: bottom 0.26s var(--ease-out);
 }
+.dock-extra { display: inline-flex; align-items: center; gap: 4px; }
 
-/* --- Dropzone --- */
+/* --- Drop zone --- */
 .empty-stage {
   position: fixed;
   inset: calc(80px + var(--safe-top)) calc(346px + var(--safe-right)) calc(72px + var(--safe-bottom)) calc(24px + var(--safe-left));
@@ -172,7 +174,8 @@
   .brand-sub, .brand-tag, .hide-sm { display: none; }
   .topbar { padding: 0 6px 0 10px; gap: 6px; }
   .topbar-center, .topbar-right { gap: 3px; }
-  .empty-stage { inset: calc(78px + var(--safe-top)) 14px 44vh 14px; padding: 20px; }
+  .empty-stage { inset: calc(78px + var(--safe-top)) 14px calc(40vh + 78px + var(--safe-bottom)) 14px; padding: 20px; }
+  .app-viewport.sidebar-collapsed .empty-stage { bottom: calc(78px + var(--safe-bottom)); }
   .source-tabs-bar { max-width: calc(100vw - 28px); }
   .sidebar {
     top: auto;
@@ -182,10 +185,13 @@
     width: auto; height: 40vh;
   }
   .sidebar.collapsed { transform: translateY(calc(100% + 22px)); }
-  .bottom-dock { display: none; }
+  /* Compact dock (undo / redo / close photo) floating just above the bottom sheet */
+  .bottom-dock { bottom: calc(40vh + var(--edge) + 10px + var(--safe-bottom)); }
+  .app-viewport.sidebar-collapsed .bottom-dock { bottom: calc(var(--edge) + var(--safe-bottom)); }
+  .bottom-dock .dock-extra { display: none; }
 }
 
-/* Teléfonos: barra superior compacta (solo iconos) para que todo quepa */
+/* Phones: compact icon-only top bar so everything fits */
 @media (max-width: 560px) {
   .topbar .brand, .topbar .zoom-group, .topbar .divider-v { display: none; }
   .topbar { padding: 0 6px; }

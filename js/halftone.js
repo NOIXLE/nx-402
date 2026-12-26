@@ -1,4 +1,4 @@
-// Fondo halftone RGB sutil (se dibuja solo al redimensionar o cambiar de tema).
+// Subtle RGB halftone background (only redrawn on resize or theme change).
 import { els } from './dom.js';
 
 export function drawHalftoneBackground(view) {

@@ -1,6 +1,6 @@
-// Vista: tamaño del lienzo, transformaciones, zoom/encaje y planificador de render.
-// Todo el render pasa por requestRender(), que agrupa los cambios en un solo
-// frame (requestAnimationFrame) en lugar de redibujar en cada evento.
+// View: canvas size, transforms, zoom/fit and the render scheduler.
+// All rendering goes through requestRender(), which batches changes into a
+// single frame (requestAnimationFrame) instead of redrawing on every event.
 import { els } from './dom.js';
 import { state } from './state.js';
 import { clamp } from './utils.js';
@@ -11,7 +11,7 @@ import { renderBoard } from './board.js';
 export const ctx = els.mainCanvas.getContext('2d');
 export const view = { w: 1, h: 1, dpr: 1 };
 
-const ZOOM_LIMITS = { tear: [0.15, 6], canvas: [0.15, 5] };
+const ZOOM_LIMITS = { tear: [0.15, 6], canvas: [0.05, 5] };
 const SIDEBAR_PAD = 352;
 const EDGE_PAD = 36;
 
@@ -50,7 +50,7 @@ export function initViewport() {
   };
   if ('ResizeObserver' in window) new ResizeObserver(schedule).observe(els.appViewport);
   else window.addEventListener('resize', schedule);
-  // Cambio de densidad de píxeles (mover la ventana a otro monitor)
+  // Pixel density changes (moving the window to another monitor)
   const watchDpr = () => {
     const mq = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
     mq.addEventListener?.('change', () => { schedule(); watchDpr(); }, { once: true });
@@ -63,7 +63,7 @@ export function redrawBackground() {
   drawHalftoneBackground(view);
 }
 
-// --- Transformaciones ---
+// --- Transforms ---
 export function applyViewTransform(target, w, h) {
   if (Math.abs(state.viewRotation) < 0.0001) return;
   target.translate(w / 2, h / 2);
@@ -89,7 +89,7 @@ export function screenToBoard(sx, sy) {
   return { x: (u.x - state.boardOffsetX) / state.boardScale, y: (u.y - state.boardOffsetY) / state.boardScale };
 }
 
-// --- Zoom y encaje ---
+// --- Zoom & fit ---
 export function getViewXform() {
   return state.mode === 'tear'
     ? { scale: state.scale, x: state.offsetX, y: state.offsetY }
@@ -131,7 +131,8 @@ export function zoomCenter(factor) {
 function availableArea(minSize, padTop) {
   const isDesktop = window.innerWidth > 900;
   const padRight = isDesktop && state.sidebarOpen ? SIDEBAR_PAD : EDGE_PAD;
-  const padBottom = isDesktop ? 76 : Math.round(view.h * 0.43);
+  // Phones: bottom sheet (40vh) + compact dock above it
+  const padBottom = isDesktop ? 76 : (state.sidebarOpen ? Math.round(view.h * 0.4) + 84 : 84);
   return {
     left: EDGE_PAD,
     top: padTop,

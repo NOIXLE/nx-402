@@ -1,6 +1,6 @@
-// Motor procedural de papel rasgado (funciones puras, sin estado de la app).
-// generateScrapCanvas() recibe la imagen fuente de forma explícita, así
-// "Semilla" regenera siempre a partir de la foto original del recorte.
+// Procedural torn-paper engine (pure functions, no app state).
+// generateScrapCanvas() receives the source image explicitly, so "Re-roll"
+// always regenerates from the cutout's original photo.
 import { seededRandom } from './utils.js';
 
 function perpDist(p, a, b) {
@@ -10,7 +10,7 @@ function perpDist(p, a, b) {
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
 
-/** Douglas-Peucker iterativo (sin recursión ni copias de arrays). */
+/** Iterative Douglas-Peucker (no recursion, no array copies). */
 export function simplifyPath(pts, epsilon) {
   const n = pts.length;
   if (n <= 2) return pts.slice();
@@ -106,7 +106,7 @@ function getPaperNoiseTile() {
   const d = imgData.data, rand = seededRandom(42071);
   for (let i = 0; i < d.length; i += 4) {
     const grain = (rand() - 0.5) * 34, warm = (rand() - 0.5) * 8;
-    d[i] = 244 + grain + warm;             // Uint8ClampedArray ya recorta a 0–255
+    d[i] = 244 + grain + warm;             // Uint8ClampedArray already clamps to 0–255
     d[i + 1] = 240 + grain + warm * 0.5;
     d[i + 2] = 232 + grain - warm * 0.4;
     d[i + 3] = 255;
@@ -126,7 +126,7 @@ function getPaperNoiseTile() {
 }
 
 /**
- * Genera el recorte con borde de papel rasgado (sin sombra horneada).
+ * Generates the cutout with a torn-paper border (no baked-in shadow).
  * @returns {HTMLCanvasElement|null}
  */
 export function generateScrapCanvas(image, imgW, imgH, rawPoints, seed, params) {
@@ -156,7 +156,7 @@ export function generateScrapCanvas(image, imgW, imgH, rawPoints, seed, params) 
   g.save();
   g.translate(-minX + pad, -minY + pad);
 
-  // Papel hueso base
+  // Bone-white paper base
   tracePolygon(g, outerPoly);
   g.fillStyle = '#f4f0e8';
   g.fill();

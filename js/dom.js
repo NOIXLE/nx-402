@@ -1,5 +1,5 @@
-// Referencias DOM y un pequeño helper para crear nodos de forma segura
-// (sin innerHTML: los nombres de archivo nunca se interpretan como HTML).
+// DOM references and a small helper to build nodes safely
+// (no innerHTML: file names are never interpreted as HTML).
 
 const IDS = [
   'appViewport', 'halftoneBg', 'mainCanvas', 'emptyStage', 'sourceTabsBar', 'sidebar',
@@ -8,18 +8,19 @@ const IDS = [
   'btnUpload', 'btnEmptyUpload', 'btnSample', 'btnEmptySample',
   'btnAddRefTop', 'btnAddRefSidebar', 'btnExportPng', 'btnInstallApp',
   'btnZoomOut', 'btnZoomIn', 'btnFit', 'zoomReadout', 'btnTheme', 'themeIcon', 'btnToggleSidebar',
-  'toolLasso', 'toolPan', 'btnUndo', 'btnClearCanvas',
+  'toolLasso', 'toolPan', 'btnUndo', 'btnRedo', 'btnClearCanvas',
   'btnViewRotLeft', 'btnViewRotReset', 'btnViewRotRight', 'statusText', 'statusDot',
   'sliderRoughness', 'sliderBorder', 'sliderFibers', 'sliderNoise', 'sliderShadow', 'chkAutoCopy',
   'valRoughness', 'valBorder', 'valFibers', 'valNoise', 'valShadow',
-  'bgSwatches', 'sliderLayerOpacity', 'valLayerOpacity', 'btnLayerLock', 'btnLayerDelete',
+  'bgSwatches', 'boardPreset', 'boardWidth', 'boardHeight', 'btnSwapBoard',
+  'sliderLayerOpacity', 'valLayerOpacity', 'btnLayerLock', 'btnLayerDelete',
   'layersCount', 'layersList',
   'btnReroll', 'btnClearHistory', 'historyCount', 'historyGrid', 'toastStack'
 ];
 
 export const els = Object.fromEntries(IDS.map((id) => {
   const node = document.getElementById(id);
-  if (!node) console.warn(`[Scrap Studio] Falta el elemento #${id}`);
+  if (!node) console.warn(`[Scrap Studio] Missing element #${id}`);
   return [id, node];
 }));
 
@@ -27,8 +28,8 @@ els.html = document.documentElement;
 els.themeColorMeta = document.querySelector('meta[name="theme-color"]');
 
 /**
- * Crea un elemento. `props`: class, dataset, booleanos (draggable, disabled…)
- * o atributos string. Los hijos string se insertan como texto, nunca como HTML.
+ * Creates an element. `props`: class, dataset, booleans (draggable, disabled…)
+ * or string attributes. String children are inserted as text, never as HTML.
  */
 export function h(tag, props = {}, ...children) {
   const node = document.createElement(tag);

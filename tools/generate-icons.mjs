@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Genera los iconos PNG de la PWA a partir del diseño de icons/icon.svg
-// (matriz de puntos 3×3). Sin dependencias: rasteriza y codifica el PNG a mano.
+// Generates the PWA's PNG icons from the icons/icon.svg design (3×3 dot matrix).
+// No dependencies: rasterizes and encodes the PNG by hand.
 //   node tools/generate-icons.mjs
 import { deflateSync } from 'node:zlib';
 import { writeFileSync, mkdirSync } from 'node:fs';
@@ -10,16 +10,16 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BG = [0x0e, 0x0e, 0x10];
 const DOT = [0x3b, 0x82, 0xf6];
-// Opacidad de cada punto (fila a fila), igual que el logotipo de la app
+// Opacity of each dot (row by row), same as the app logo
 const PATTERN = [1, 0.4, 1, 0.4, 1, 0.4, 0.4, 0.4, 1];
 
 /**
- * @param size     lado en px
- * @param radius   radio de las esquinas del fondo (fracción del lado; 0 = cuadrado completo)
- * @param spread   escala de la matriz respecto al diseño original (maskable < 1 para la zona segura)
+ * @param size     side length in px
+ * @param radius   background corner radius (fraction of the side; 0 = full square)
+ * @param spread   dot-matrix scale vs. the original design (maskable < 1 to fit the safe zone)
  */
 function renderIcon(size, { radius = 44 / 192, spread = 1 } = {}) {
-  const SS = 4; // supermuestreo 4×4 para antialiasing
+  const SS = 4; // 4×4 supersampling for antialiasing
   const px = new Uint8Array(size * size * 4);
   const u = size / 192;
   const dots = PATTERN.map((alpha, i) => ({
@@ -58,7 +58,7 @@ function renderIcon(size, { radius = 44 / 192, spread = 1 } = {}) {
         }
       }
       const n = SS * SS, o = (y * size + x) * 4;
-      // Color sin premultiplicar
+      // Non-premultiplied color
       px[o] = a ? Math.round((r / a) * 255) : 0;
       px[o + 1] = a ? Math.round((g / a) * 255) : 0;
       px[o + 2] = a ? Math.round((b / a) * 255) : 0;
@@ -68,7 +68,7 @@ function renderIcon(size, { radius = 44 / 192, spread = 1 } = {}) {
   return encodePNG(size, size, px);
 }
 
-// --- Codificador PNG mínimo (RGBA 8 bits) ---
+// --- Minimal PNG encoder (8-bit RGBA) ---
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {
@@ -98,11 +98,11 @@ function encodePNG(w, h, rgba) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(w, 0);
   ihdr.writeUInt32BE(h, 4);
-  ihdr[8] = 8;  // bits por canal
+  ihdr[8] = 8;  // bits per channel
   ihdr[9] = 6;  // RGBA
   const raw = Buffer.alloc((w * 4 + 1) * h);
   for (let y = 0; y < h; y++) {
-    raw[y * (w * 4 + 1)] = 0; // filtro: ninguno
+    raw[y * (w * 4 + 1)] = 0; // filter: none
     Buffer.from(rgba.buffer, y * w * 4, w * 4).copy(raw, y * (w * 4 + 1) + 1);
   }
   return Buffer.concat([
@@ -116,9 +116,9 @@ function encodePNG(w, h, rgba) {
 const outputs = [
   ['icons/icon-192.png', renderIcon(192)],
   ['icons/icon-512.png', renderIcon(512)],
-  // Maskable: fondo a sangre y matriz dentro de la zona segura (círculo del 80 %)
+  // Maskable: full-bleed background, dots inside the safe zone (80% circle)
   ['icons/icon-maskable-512.png', renderIcon(512, { radius: 0, spread: 0.78 })],
-  // iOS redondea las esquinas por su cuenta: fondo cuadrado completo
+  // iOS rounds the corners itself: full square background
   ['icons/apple-touch-icon.png', renderIcon(180, { radius: 0, spread: 0.9 })]
 ];
 

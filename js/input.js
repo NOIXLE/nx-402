@@ -1,17 +1,18 @@
-// Entrada: puntero (ratón, lápiz y táctil con pellizco), rueda, teclado,
-// arrastrar y soltar, y pegar imágenes desde el portapapeles.
+// Input: pointer (mouse, pen and touch with pinch), wheel, keyboard,
+// drag & drop, and pasting images from the clipboard.
 import { els } from './dom.js';
 import { state, findLayer, getSelectedUnlockedLayers } from './state.js';
 import { clamp, isImageFile, isTextEntryTarget, isInteractiveTarget } from './utils.js';
 import { setStatus } from './ui.js';
 import { scheduleSave } from './session.js';
+import { undo, redo, beginGesture, endGesture } from './undo.js';
 import {
   requestRender, screenToImage, screenToBoard, screenToUnrotated,
   zoomAt, fitActive, getViewXform, setViewXform, zoomLimits, canNavigate, updateZoomUI
 } from './viewport.js';
 import { commitCutout, addSourceFiles } from './tear-mode.js';
 import { hitTestLayer, getScaleHandlePosition, deleteSelectedLayers, selectLayersUI, addReferenceFiles } from './board.js';
-import { addHistoryItemToBoard, undoLastCutout } from './history.js';
+import { addHistoryItemToBoard } from './history.js';
 import { setTool } from './modes.js';
 
 const canvas = els.mainCanvas;
@@ -27,22 +28,38 @@ const centroid = (layers) => ({
   y: layers.reduce((s, l) => s + l.y, 0) / layers.length
 });
 
-// --- Cancelar la interacción en curso (Esc, o al empezar un pellizco) ---
+/** Undo-step label for the drag that just finished. */
+function dragLabel() {
+  const many = state.dragInitialLayers.length > 1;
+  switch (state.dragMode) {
+    case 'scale': return many ? 'Resize layers' : 'Resize layer';
+    case 'rotate': return many ? 'Rotate layers' : 'Rotate layer';
+    default: return many ? 'Move layers' : 'Move layer';
+  }
+}
+
+function finishLayerDrag() {
+  endGesture(dragLabel());
+  state.dragMode = null;
+  scheduleSave();
+}
+
+// --- Cancel the current interaction (Esc, or when a pinch starts) ---
 function abortInteraction() {
   canvas.classList.remove('mode-panning', 'mode-rotating', 'mode-resizing');
   if (state.isDrawing) {
     state.isDrawing = false;
     state.lassoPoints = [];
-    setStatus('Lazo cancelado');
+    setStatus('Lasso cancelled');
   }
   state.isPanning = false;
-  if (state.dragMode && state.dragMode !== 'marquee') scheduleSave();
+  if (state.dragMode && state.dragMode !== 'marquee') finishLayerDrag();
   state.dragMode = null;
   state.marqueeRect = null;
   requestRender();
 }
 
-// --- Pellizco con dos dedos: zoom + desplazamiento ---
+// --- Two-finger pinch: zoom + pan ---
 function twoPointers() {
   const [a, b] = [...state.pointers.values()];
   return { a, b, dist: Math.max(10, Math.hypot(b.x - a.x, b.y - a.y)), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
@@ -69,14 +86,14 @@ function updatePinch() {
   setViewXform(next, u1.x - wx * next, u1.y - wy * next);
 }
 
-// --- Puntero ---
+// --- Pointer ---
 function onPointerDown(e) {
-  // Quitar el foco de botones para que Espacio no los vuelva a pulsar
+  // Drop focus from buttons so Space doesn't press them again
   if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) document.activeElement.blur();
 
   const pt = canvasPoint(e);
   state.pointers.set(e.pointerId, pt);
-  try { canvas.setPointerCapture(e.pointerId); } catch { /* puntero ya liberado */ }
+  try { canvas.setPointerCapture(e.pointerId); } catch { /* pointer already released */ }
 
   if (state.pointers.size === 2) { startPinch(); return; }
   if (state.pointers.size > 2 || state.gestureLocked) return;
@@ -94,19 +111,20 @@ function onPointerDown(e) {
     if (!state.image || e.button !== 0) return;
     state.isDrawing = true;
     state.lassoPoints = [screenToImage(pt.x, pt.y)];
-    setStatus('Trazando lazo…');
+    setStatus('Drawing lasso…');
     requestRender();
     return;
   }
 
-  // ----- Modo Lienzo -----
+  // ----- Canvas mode -----
   const bpt = screenToBoard(pt.x, pt.y);
 
-  // Clic derecho: rotar la selección
+  // Right-drag: rotate the selection
   if (e.button === 2) {
     const targets = getSelectedUnlockedLayers();
     if (!targets.length) return;
     const c = centroid(targets);
+    beginGesture();
     state.dragMode = 'rotate';
     state.dragCenter = c;
     state.dragStartAngle = Math.atan2(bpt.y - c.y, bpt.x - c.x);
@@ -116,11 +134,12 @@ function onPointerDown(e) {
   }
   if (e.button !== 0) return;
 
-  // Ctrl/Cmd + clic: redimensionar desde cualquier punto
+  // Ctrl/Cmd + drag: resize from anywhere
   if ((e.ctrlKey || e.metaKey) && state.selectedLayerIds.length > 0) {
     const targets = getSelectedUnlockedLayers();
     if (!targets.length) return;
     const c = centroid(targets);
+    beginGesture();
     state.dragMode = 'scale';
     state.dragCenter = c;
     state.dragStartDist = Math.max(10, Math.hypot(bpt.x - c.x, bpt.y - c.y));
@@ -129,13 +148,14 @@ function onPointerDown(e) {
     return;
   }
 
-  // Asa circular de redimensionar (área de toque más grande en pantallas táctiles)
+  // Round resize handle (bigger hit area on touch screens)
   if (state.selectedLayerIds.length === 1) {
     const sel = findLayer(state.selectedLayerIds[0]);
     if (sel && !sel.locked) {
       const hp = getScaleHandlePosition(sel);
       const hitR = (e.pointerType === 'touch' ? 26 : 18) / state.boardScale;
       if (Math.hypot(bpt.x - hp.x, bpt.y - hp.y) <= hitR) {
+        beginGesture();
         state.dragMode = 'scale';
         state.dragCenter = { x: sel.x, y: sel.y };
         state.dragStartDist = Math.max(10, Math.hypot(bpt.x - sel.x, bpt.y - sel.y));
@@ -146,20 +166,22 @@ function onPointerDown(e) {
     }
   }
 
-  // Selección por silueta (de arriba hacia abajo)
+  // Silhouette hit-test (top to bottom)
   let hit = null;
   for (let i = state.layers.length - 1; i >= 0; i--) {
     if (hitTestLayer(state.layers[i], bpt.x, bpt.y)) { hit = state.layers[i]; break; }
   }
 
   if (hit) {
+    // Start recording before bring-to-front so it's part of the same undo step
+    beginGesture();
     if (e.shiftKey) {
       state.selectedLayerIds = state.selectedLayerIds.includes(hit.id)
         ? state.selectedLayerIds.filter((id) => id !== hit.id)
         : [...state.selectedLayerIds, hit.id];
     } else {
       if (!state.selectedLayerIds.includes(hit.id)) state.selectedLayerIds = [hit.id];
-      // Traer al frente al agarrar
+      // Bring to front when grabbed
       state.layers = state.layers.filter((l) => l.id !== hit.id);
       state.layers.push(hit);
     }
@@ -195,7 +217,7 @@ function onPointerMove(e) {
   }
 
   if (state.mode === 'tear' && state.isDrawing) {
-    // Los eventos agrupados dan un trazo más fiel en movimientos rápidos
+    // Coalesced events give a more faithful stroke on fast moves
     const events = e.getCoalescedEvents?.() || [e];
     const minStep = 4 / state.scale;
     let added = false;
@@ -228,7 +250,7 @@ function onPointerMove(e) {
     for (const init of state.dragInitialLayers) {
       const l = findLayer(init.id);
       if (!l) continue;
-      l.scale = clamp(init.scale * factor, 0.08, 8);
+      l.scale = clamp(init.scale * factor, 0.02, 8);
       if (multi) {
         l.x = state.dragCenter.x + (init.x - state.dragCenter.x) * factor;
         l.y = state.dragCenter.y + (init.y - state.dragCenter.y) * factor;
@@ -268,7 +290,7 @@ function endInteraction() {
     state.lassoPoints = [];
     requestRender();
     if (pts.length >= 4) commitCutout(pts);
-    else setStatus('Lazo cancelado');
+    else setStatus('Lasso cancelled');
     return;
   }
 
@@ -286,8 +308,7 @@ function endInteraction() {
     return;
   }
   if (state.dragMode) {
-    state.dragMode = null;
-    scheduleSave();
+    finishLayerDrag();
     selectLayersUI();
   }
 }
@@ -309,21 +330,22 @@ function onPointerUp(e) {
 function onWheel(e) {
   e.preventDefault();
   const pt = canvasPoint(e);
-  // Zoom continuo: suave con trackpad (muchos eventos pequeños) y con rueda clásica
+  // Continuous zoom: smooth on trackpads (many small events) and classic wheels
   const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
   const delta = clamp(e.deltaY * unit, -300, 300);
-  // Pellizco en trackpad = ctrlKey + deltas pequeños → más sensibilidad
+  // Trackpad pinch = ctrlKey + small deltas → more sensitive
   const base = e.ctrlKey && Math.abs(delta) < 50 ? 1.01 : 1.0015;
   zoomAt(pt.x, pt.y, Math.pow(base, -delta));
 }
 
-// --- Teclado ---
+// --- Keyboard ---
 function onKeyDown(e) {
   if (isTextEntryTarget(e.target)) return;
   const mod = e.ctrlKey || e.metaKey;
+  const key = e.key.toLowerCase();
 
   if (e.code === 'Space') {
-    // Sobre un control enfocado, Espacio conserva su función nativa
+    // On a focused control, Space keeps its native behavior
     if (isInteractiveTarget(e.target)) return;
     e.preventDefault();
     if (!state.isSpaceDown) {
@@ -332,15 +354,14 @@ function onKeyDown(e) {
     }
     return;
   }
-  if (mod && e.key === '0') { e.preventDefault(); fitActive(); return; }
-  if (mod && !e.shiftKey && (e.key === 'z' || e.key === 'Z')) {
-    if (state.mode === 'tear' && !state.isDrawing) { e.preventDefault(); undoLastCutout(); }
-    return;
-  }
+  if (mod && key === '0') { e.preventDefault(); fitActive(); return; }
+  // Undo: Ctrl/Cmd+Z · Redo: Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z
+  if (mod && key === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+  if (mod && key === 'y') { e.preventDefault(); redo(); return; }
   if (mod || e.altKey) return;
 
-  if (e.key === 'l' || e.key === 'L') setTool('lasso');
-  else if (e.key === 'h' || e.key === 'H') setTool('pan');
+  if (key === 'l') setTool('lasso');
+  else if (key === 'h') setTool('pan');
   else if ((e.key === 'Backspace' || e.key === 'Delete') && state.mode === 'canvas') {
     e.preventDefault();
     deleteSelectedLayers();
@@ -359,7 +380,7 @@ function releaseSpace() {
   canvas.classList.toggle('mode-pan', state.mode === 'tear' && state.tool === 'pan');
 }
 
-// --- Arrastrar y soltar ---
+// --- Drag & drop ---
 const hasType = (e, type) => Array.from(e.dataTransfer?.types || []).includes(type);
 
 function initDragAndDrop() {
@@ -399,22 +420,22 @@ function initDragAndDrop() {
     if (state.mode === 'canvas') addReferenceFiles(files);
     else addSourceFiles(files);
   });
-  // Evitar que el navegador abra la imagen si se suelta fuera del área
+  // Stop the browser from opening an image dropped outside the app area
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => { e.preventDefault(); clear(); });
 }
 
-// --- Pegar (Ctrl+V) ---
+// --- Paste (Ctrl+V) ---
 function initPaste() {
   document.addEventListener('paste', (e) => {
     if (isTextEntryTarget(e.target)) return;
     const files = Array.from(e.clipboardData?.files || []).filter(isImageFile);
     if (!files.length) return;
     e.preventDefault();
-    const stamp = new Date().toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const stamp = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     const named = files.map((f, i) => (f.name && f.name !== 'image.png'
       ? f
-      : new File([f], `Pegada ${stamp}${files.length > 1 ? ` (${i + 1})` : ''}.png`, { type: f.type })));
+      : new File([f], `Pasted ${stamp}${files.length > 1 ? ` (${i + 1})` : ''}.png`, { type: f.type })));
     if (state.mode === 'canvas') addReferenceFiles(named);
     else addSourceFiles(named);
   });

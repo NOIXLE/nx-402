@@ -1,16 +1,17 @@
-// Modo Lienzo: capas, render del tablero, contorno de selección y exportación.
+// Canvas mode: layers, board rendering, selection outline, canvas size and export.
 import { els, h, icon } from './dom.js';
-import { state, findLayer } from './state.js';
+import { state, findLayer, BOARD_LIMITS } from './state.js';
 import { clamp, canvasToBlob, saveOrShareBlob, timestampForFile } from './utils.js';
-import { showToast, setStatus, getParams, updateSliderFill, updateActionButtons } from './ui.js';
+import { showToast, setStatus, getParams, updateSliderFill, updateActionButtons, layerCountLabel } from './ui.js';
 import { getAsset, registerBlob } from './assets.js';
 import { scheduleSave, whenRestored } from './session.js';
-import { applyViewTransform, requestRender } from './viewport.js';
+import { checkpoint } from './undo.js';
+import { applyViewTransform, requestRender, fitBoard } from './viewport.js';
 
 const ACCENT = '#3b82f6';
-const LAYERS_EMPTY_TEXT = 'Arrastra recortes del historial hacia el lienzo o añade una imagen de referencia.';
+const LAYERS_EMPTY_TEXT = 'Drag cutouts from the history onto the canvas, or add a reference image.';
 
-// --- Cachés por capa (se generan bajo demanda) ---
+// --- Per-layer caches (generated on demand) ---
 const checkerCache = {};
 function getCheckerTile(mode) {
   if (checkerCache[mode]) return checkerCache[mode];
@@ -47,9 +48,9 @@ function buildAlphaMap(img, w, h) {
 }
 
 /**
- * Contorno azul solo en la ORILLA de la silueta. Se genera a la resolución
- * aproximada en pantalla (por "cubetas" de zoom) para que el trazo tenga el
- * mismo grosor visual con cualquier escala y no cueste de más en imágenes grandes.
+ * Blue outline on the silhouette's EDGE only. Generated at roughly on-screen
+ * resolution (bucketed by zoom) so the stroke looks equally thick at any scale
+ * and doesn't cost extra on large images.
  */
 function getSilhouetteOutline(layer, dpr) {
   const k = clamp(layer.scale * state.boardScale * dpr, 0.02, 1);
@@ -103,13 +104,13 @@ export function hitTestLayer(layer, bx, by) {
   return true;
 }
 
-// --- Dibujo compartido (pantalla y exportación) ---
+// --- Shared drawing (screen and export) ---
 function drawLayers(g, params, shadowFactor) {
   for (const layer of state.layers) {
     g.save();
     g.globalAlpha = layer.opacity;
     if (!layer.isReference && params.shadowStrength > 0.01) {
-      // shadowBlur/offset no se ven afectados por la transformación: se escalan a mano
+      // shadowBlur/offset ignore the transform matrix, so scale them by hand
       g.shadowColor = `rgba(10, 12, 16, ${0.42 * params.shadowStrength})`;
       g.shadowBlur = (10 + params.shadowStrength * 20) * shadowFactor;
       g.shadowOffsetX = (3 + params.shadowStrength * 5) * shadowFactor;
@@ -132,7 +133,7 @@ export function renderBoard(ctx, view) {
   ctx.translate(state.boardOffsetX, state.boardOffsetY);
   ctx.scale(bs, bs);
 
-  // Sombra del tablero
+  // Board drop shadow
   ctx.save();
   ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
   ctx.shadowBlur = 32;
@@ -141,7 +142,7 @@ export function renderBoard(ctx, view) {
   ctx.fillRect(0, 0, state.boardW, state.boardH);
   ctx.restore();
 
-  // Fondo + capas (recortadas al tablero)
+  // Background + layers (clipped to the board)
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, state.boardW, state.boardH);
@@ -156,12 +157,12 @@ export function renderBoard(ctx, view) {
   drawLayers(ctx, getParams(), bs * view.dpr);
   ctx.restore();
 
-  // Borde sutil
+  // Subtle board border
   ctx.strokeStyle = 'rgba(255,255,255,0.12)';
   ctx.lineWidth = 1 / bs;
   ctx.strokeRect(0, 0, state.boardW, state.boardH);
 
-  // Contorno de las capas seleccionadas
+  // Outline of the selected layers
   for (const layer of state.layers) {
     if (!state.selectedLayerIds.includes(layer.id)) continue;
     const o = getSilhouetteOutline(layer, view.dpr);
@@ -174,13 +175,13 @@ export function renderBoard(ctx, view) {
     ctx.restore();
   }
 
-  // Asa de redimensionar (una sola capa desbloqueada)
+  // Resize handle (single unlocked layer)
   if (state.selectedLayerIds.length === 1) {
     const sel = findLayer(state.selectedLayerIds[0]);
     if (sel && !sel.locked) drawScaleHandle(ctx, getScaleHandlePosition(sel), bs);
   }
 
-  // Selección por recuadro
+  // Marquee selection
   if (state.dragMode === 'marquee' && state.marqueeRect) {
     const r = state.marqueeRect;
     ctx.fillStyle = 'rgba(59, 130, 246, 0.14)';
@@ -219,23 +220,28 @@ function drawScaleHandle(ctx, p, bs) {
   ctx.restore();
 }
 
-// --- Gestión de capas ---
-function refreshLayersUI() {
+// --- Layer management ---
+export function refreshLayersUI() {
   renderLayersList();
   syncSelectedLayerControls();
   updateActionButtons();
   requestRender();
-  if (state.mode === 'canvas') setStatus(`${state.layers.length} capa${state.layers.length === 1 ? '' : 's'}`);
+  if (state.mode === 'canvas') setStatus(layerCountLabel());
 }
 
 export function addLayerFromAsset(assetId, { name, kind = 'scrap', dropPos = null } = {}) {
   const asset = getAsset(assetId);
   if (!asset) return null;
   const isRef = kind === 'ref';
-  const maxDim = isRef ? state.boardW * 0.72 : 340;
+  // Default size relative to the canvas: cutouts ~38% of the short side, references fill most of it
+  const fit = isRef
+    ? Math.min((state.boardW * 0.9) / asset.w, (state.boardH * 0.9) / asset.h, 1)
+    : Math.min((Math.min(state.boardW, state.boardH) * 0.38) / Math.max(asset.w, asset.h), 1);
+
+  checkpoint(isRef ? 'Add reference' : 'Add to canvas');
   const layer = {
     id: state.nextLayerId++,
-    name: name || (isRef ? 'Referencia' : 'Recorte'),
+    name: name || (isRef ? 'Reference' : 'Cutout'),
     assetId,
     img: asset.img,
     url: asset.url,
@@ -243,7 +249,7 @@ export function addLayerFromAsset(assetId, { name, kind = 'scrap', dropPos = nul
     h: asset.h,
     x: dropPos ? dropPos.x : state.boardW / 2,
     y: dropPos ? dropPos.y : state.boardH / 2,
-    scale: Math.min(maxDim / asset.w, maxDim / asset.h, 1),
+    scale: fit,
     rotation: 0,
     opacity: isRef ? 0.65 : 1,
     locked: isRef,
@@ -258,7 +264,7 @@ export function addLayerFromAsset(assetId, { name, kind = 'scrap', dropPos = nul
   state.selectedLayerIds = [layer.id];
   refreshLayersUI();
   scheduleSave();
-  showToast(isRef ? 'Referencia añadida (bloqueada)' : 'Recorte añadido al lienzo', 'success');
+  showToast(isRef ? 'Reference added (locked)' : 'Cutout added to canvas', 'success');
   return layer;
 }
 
@@ -267,9 +273,9 @@ export async function addReferenceFiles(files) {
   for (const file of files) {
     try {
       const asset = await registerBlob(file);
-      addLayerFromAsset(asset.id, { name: file.name || 'Referencia', kind: 'ref' });
+      addLayerFromAsset(asset.id, { name: file.name || 'Reference', kind: 'ref' });
     } catch {
-      showToast(`No se pudo leer: ${file.name || 'imagen'}`, 'error');
+      showToast(`Couldn't read: ${file.name || 'image'}`, 'error');
     }
   }
 }
@@ -291,7 +297,7 @@ export function syncSelectedLayerControls() {
 }
 
 function layerMetaText(layer) {
-  return `${layer.isReference ? 'Referencia' : 'Recorte'} · ${Math.round(layer.opacity * 100)}%`;
+  return `${layer.isReference ? 'Reference' : 'Cutout'} · ${Math.round(layer.opacity * 100)}%`;
 }
 
 function layerButton(act, iconName, title, extra = '') {
@@ -304,7 +310,7 @@ export function renderLayersList() {
     els.layersList.replaceChildren(h('div', { class: 'history-empty' }, icon('layers'), h('span', {}, LAYERS_EMPTY_TEXT)));
     return;
   }
-  // De arriba (frontal) a abajo (fondo)
+  // Top (front) to bottom (back)
   const rows = [];
   for (let i = state.layers.length - 1; i >= 0; i--) {
     const layer = state.layers[i];
@@ -313,16 +319,16 @@ export function renderLayersList() {
       draggable: true,
       dataset: { id: layer.id }
     },
-    h('span', { class: 'layer-drag', title: 'Arrastrar para reordenar' }, icon('drag_indicator')),
+    h('span', { class: 'layer-drag', title: 'Drag to reorder' }, icon('drag_indicator')),
     h('img', { class: 'layer-thumb', src: layer.url, alt: '', draggable: false, decoding: 'async' }),
     h('div', { class: 'layer-info' },
       h('span', { class: 'layer-name', title: layer.name }, layer.name),
       h('span', { class: 'layer-meta' }, layerMetaText(layer))
     ),
     h('div', { class: 'layer-actions' },
-      layerButton('up', 'arrow_upward', 'Subir capa'),
-      layerButton('down', 'arrow_downward', 'Bajar capa'),
-      layerButton('lock', layer.locked ? 'lock' : 'lock_open', layer.locked ? 'Desbloquear' : 'Bloquear', layer.locked ? 'locked' : '')
+      layerButton('up', 'arrow_upward', 'Move layer up'),
+      layerButton('down', 'arrow_downward', 'Move layer down'),
+      layerButton('lock', layer.locked ? 'lock' : 'lock_open', layer.locked ? 'Unlock' : 'Lock', layer.locked ? 'locked' : '')
     )));
   }
   els.layersList.replaceChildren(...rows);
@@ -336,10 +342,13 @@ function updateLayerRowMeta(layer) {
 function handleLayerAction(layer, act) {
   const idx = state.layers.indexOf(layer);
   if (act === 'lock') {
+    checkpoint(layer.locked ? 'Unlock layer' : 'Lock layer');
     layer.locked = !layer.locked;
   } else if (act === 'up' && idx < state.layers.length - 1) {
+    checkpoint('Reorder layers');
     [state.layers[idx], state.layers[idx + 1]] = [state.layers[idx + 1], state.layers[idx]];
   } else if (act === 'down' && idx > 0) {
+    checkpoint('Reorder layers');
     [state.layers[idx], state.layers[idx - 1]] = [state.layers[idx - 1], state.layers[idx]];
   } else {
     return;
@@ -351,11 +360,13 @@ function handleLayerAction(layer, act) {
 export function toggleSelectedLock() {
   const sel = findLayer(state.selectedLayerId);
   if (!sel) return;
+  checkpoint(sel.locked ? 'Unlock layer' : 'Lock layer');
   sel.locked = !sel.locked;
   refreshLayersUI();
   scheduleSave();
 }
 
+/** Live opacity change (the caller wraps the slider drag in an undo gesture). */
 export function setSelectedOpacity(pct) {
   const sel = findLayer(state.selectedLayerId);
   if (!sel) return;
@@ -371,21 +382,68 @@ export function deleteSelectedLayers() {
   if (!state.selectedLayerIds.length) return;
   const removable = new Set(state.layers.filter((l) => state.selectedLayerIds.includes(l.id) && !l.locked).map((l) => l.id));
   if (!removable.size) {
-    showToast('Las capas seleccionadas están bloqueadas', 'warn');
+    showToast('The selected layers are locked', 'warn');
     return;
   }
+  checkpoint(removable.size > 1 ? 'Delete layers' : 'Delete layer');
   state.layers = state.layers.filter((l) => !removable.has(l.id));
   state.selectedLayerIds = [];
   state.selectedLayerId = null;
   refreshLayersUI();
   scheduleSave();
-  showToast(removable.size > 1 ? `${removable.size} capas eliminadas` : 'Capa eliminada', 'info');
+  showToast(removable.size > 1 ? `${removable.size} layers deleted` : 'Layer deleted', 'info');
 }
 
 export function selectLayersUI() {
   renderLayersList();
   syncSelectedLayerControls();
   requestRender();
+}
+
+export function setBoardBackground(bg) {
+  if (bg === state.boardBg) return;
+  checkpoint('Canvas background');
+  state.boardBg = bg;
+  requestRender();
+  scheduleSave();
+}
+
+// --- Canvas size ---
+export function syncBoardSizeControls() {
+  els.boardWidth.value = String(state.boardW);
+  els.boardHeight.value = String(state.boardH);
+  const key = `${state.boardW}x${state.boardH}`;
+  const preset = [...els.boardPreset.options].some((o) => o.value === key);
+  els.boardPreset.value = preset ? key : 'custom';
+}
+
+/** Resizes the canvas, keeping the composition centered. */
+export function setBoardSize(width, height) {
+  const w = clamp(Math.round(Number(width)), BOARD_LIMITS.min, BOARD_LIMITS.max);
+  const hgt = clamp(Math.round(Number(height)), BOARD_LIMITS.min, BOARD_LIMITS.max);
+  if (!Number.isFinite(w) || !Number.isFinite(hgt)) {
+    syncBoardSizeControls();
+    return;
+  }
+  if (w === state.boardW && hgt === state.boardH) {
+    syncBoardSizeControls();
+    return;
+  }
+  checkpoint('Canvas size');
+  const dx = (w - state.boardW) / 2;
+  const dy = (hgt - state.boardH) / 2;
+  for (const l of state.layers) {
+    l.x += dx;
+    l.y += dy;
+  }
+  state.boardW = w;
+  state.boardH = hgt;
+  syncBoardSizeControls();
+  if (state.mode === 'canvas') {
+    fitBoard();
+    setStatus(`Canvas ${w} × ${hgt}`);
+  }
+  scheduleSave();
 }
 
 export function initBoard() {
@@ -413,14 +471,14 @@ export function initBoard() {
     selectLayersUI();
   });
 
-  // Reordenar arrastrando filas
+  // Reorder by dragging rows
   const clearDropMarks = () => list.querySelectorAll('.drag-over-top').forEach((r) => r.classList.remove('drag-over-top'));
   list.addEventListener('dragstart', (e) => {
     const row = e.target.closest('.layer-row');
     if (!row) return;
     state.dragReorderId = Number(row.dataset.id);
     e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('application/x-layer-id', row.dataset.id); // Firefox lo necesita para iniciar el arrastre
+    e.dataTransfer.setData('application/x-layer-id', row.dataset.id); // Firefox needs data to start the drag
   });
   list.addEventListener('dragover', (e) => {
     const row = e.target.closest('.layer-row');
@@ -445,6 +503,7 @@ export function initBoard() {
     const toIdx = state.layers.findIndex((l) => l.id === Number(row.dataset.id));
     state.dragReorderId = null;
     if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
+    checkpoint('Reorder layers');
     const [moved] = state.layers.splice(fromIdx, 1);
     state.layers.splice(toIdx, 0, moved);
     refreshLayersUI();
@@ -454,11 +513,27 @@ export function initBoard() {
     state.dragReorderId = null;
     clearDropMarks();
   });
+
+  // Canvas size controls
+  els.boardPreset.addEventListener('change', () => {
+    const v = els.boardPreset.value;
+    if (v === 'custom') {
+      els.boardWidth.focus();
+      els.boardWidth.select();
+      return;
+    }
+    const [w, hgt] = v.split('x').map(Number);
+    setBoardSize(w, hgt);
+  });
+  const applyInputs = () => setBoardSize(els.boardWidth.value, els.boardHeight.value);
+  els.boardWidth.addEventListener('change', applyInputs);
+  els.boardHeight.addEventListener('change', applyInputs);
+  els.btnSwapBoard.addEventListener('click', () => setBoardSize(state.boardH, state.boardW));
 }
 
 export async function exportBoardPng() {
   if (!state.layers.length) {
-    showToast('El lienzo está vacío', 'warn');
+    showToast('The canvas is empty', 'warn');
     return;
   }
   const out = document.createElement('canvas');
@@ -473,8 +548,8 @@ export async function exportBoardPng() {
   try {
     const blob = await canvasToBlob(out);
     const result = await saveOrShareBlob(blob, `scrap-collage-${timestampForFile()}.png`);
-    if (result !== 'cancelled') showToast('PNG exportado con transparencia', 'success');
+    if (result !== 'cancelled') showToast('PNG exported with transparency', 'success');
   } catch {
-    showToast('No se pudo exportar el PNG', 'error');
+    showToast("Couldn't export the PNG (the canvas may be too large for this device)", 'error', { duration: 4000 });
   }
 }
