@@ -1,0 +1,152 @@
+/* =========================================================================
+   SISTEMA DE DISEÑO: Frosted Glass + Blur profundo + Halftone sutil
+   Tokens de tema (oscuro / claro) y reset base.
+   ========================================================================= */
+:root {
+  --font-sans: "Google Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-pill: 9999px;
+  --success: #22c55e;
+  --danger: #ef4444;
+  --warning: #f59e0b;
+
+  /* Márgenes seguros (notch / barra de gestos en PWA instalada) */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --edge: 14px;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-base: #0e0e10;
+  --accent: #3b82f6;
+  --accent-hover: #2563eb;
+  --accent-soft: rgba(59, 130, 246, 0.14);
+  --accent-border: rgba(59, 130, 246, 0.42);
+
+  --surface-glass: rgba(18, 19, 23, 0.72);
+  --surface-glass-strong: rgba(18, 19, 23, 0.90);
+  --surface-elevated: rgba(30, 32, 38, 0.72);
+  --surface-hover: rgba(255, 255, 255, 0.06);
+
+  --border-hairline: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --rule-dotted: rgba(255, 255, 255, 0.12);
+
+  --text-primary: #f0f2f5;
+  --text-secondary: #a1a8b5;
+  --text-muted: #6e7585;
+
+  --panel-dot: rgba(255, 255, 255, 0.015);
+  --hover-dot: rgba(255, 255, 255, 0.03);
+  --grid-dot-a: rgba(255, 255, 255, 0.05);
+  --grid-dot-b: rgba(255, 255, 255, 0.018);
+  --card-bg: #15161a;
+
+  --slider-track: rgba(255, 255, 255, 0.14);
+  --toggle-off: rgba(255, 255, 255, 0.18);
+  --kbd-bg: rgba(255, 255, 255, 0.06);
+  --kbd-border: rgba(255, 255, 255, 0.12);
+  --shadow-panel: 0 14px 40px rgba(0, 0, 0, 0.5);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-base: #f5f5f7;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.10);
+  --accent-border: rgba(37, 99, 235, 0.34);
+
+  --surface-glass: rgba(255, 255, 255, 0.72);
+  --surface-glass-strong: rgba(255, 255, 255, 0.90);
+  --surface-elevated: rgba(235, 237, 242, 0.72);
+  --surface-hover: rgba(0, 0, 0, 0.045);
+
+  --border-hairline: rgba(0, 0, 0, 0.08);
+  --border-strong: rgba(0, 0, 0, 0.15);
+  --rule-dotted: rgba(0, 0, 0, 0.09);
+
+  --text-primary: #14161a;
+  --text-secondary: #4b5260;
+  --text-muted: #757d8f;
+
+  --panel-dot: rgba(0, 0, 0, 0.012);
+  --hover-dot: rgba(0, 0, 0, 0.025);
+  --grid-dot-a: rgba(0, 0, 0, 0.055);
+  --grid-dot-b: rgba(0, 0, 0, 0.02);
+  --card-bg: #ebedf2;
+
+  --slider-track: rgba(0, 0, 0, 0.12);
+  --toggle-off: rgba(0, 0, 0, 0.16);
+  --kbd-bg: rgba(0, 0, 0, 0.045);
+  --kbd-border: rgba(0, 0, 0, 0.11);
+  --shadow-panel: 0 12px 32px rgba(15, 23, 42, 0.08);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body, button, input, select, textarea, kbd {
+  font-family: var(--font-sans);
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  transition: background-color 0.26s var(--ease-out), color 0.26s var(--ease-out);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button { font: inherit; }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.material-symbols-outlined {
+  font-family: "Material Symbols Outlined";
+  font-weight: normal;
+  font-style: normal;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+  font-size: 19px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  display: inline-block;
+  overflow: hidden;
+  user-select: none;
+  vertical-align: middle;
+  font-feature-settings: 'liga';
+  -webkit-font-smoothing: antialiased;
+}
+.icon-sm { font-size: 16px; }
+.icon-lg { font-size: 28px; }
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap; border: 0; padding: 0; margin: -1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

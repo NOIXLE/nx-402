@@ -1,0 +1,112 @@
+# Scrap Studio
+
+Paper-tear cutout & collage studio that runs entirely in the browser. Lasso any part of a photo to get a torn-paper cutout, then arrange the cutouts on a canvas and export a transparent PNG.
+
+- **Installable PWA**: desktop (Chrome/Edge), Android and iOS (Safari → Share → *Add to Home Screen*)
+- **Works offline** after the first visit
+- **Your work is saved automatically**: photos, cutouts, layers and settings stay on your device (IndexedDB) between visits. Nothing is uploaded anywhere.
+- **No build step**: plain HTML, CSS and JavaScript modules
+
+## Features
+
+| Cortar (cut) mode | Lienzo (canvas) mode |
+| --- | --- |
+| Open, drag-drop or **paste** (Ctrl+V) several photos | Drag cutouts from the history onto the board |
+| Freehand lasso → torn-paper cutout | Move, **right-drag to rotate**, Ctrl-drag or corner handle to resize |
+| Roughness, border, fibers, paper texture | Multi-select (Shift, marquee), lock, opacity, reorder layers |
+| Re-roll a cutout's tear ("Semilla") | Locked reference images / sketches |
+| Auto-copy cutouts to the clipboard | Export a transparent PNG (share sheet on mobile) |
+
+**Shortcuts:** `L` lasso, `H` / hold `Space` pan, `Ctrl+Z` undo the last cutout, `Ctrl+0` fit view, `+`/`-` zoom, `Del` delete layers, `Esc` cancel. Two-finger pinch zooms on touch screens.
+
+When installed on desktop you can also right-click an image in your file manager → *Open with → Scrap Studio*.
+
+## Run locally
+
+The app uses ES modules and a service worker, so it has to be served over `http://localhost`. Opening `index.html` directly (`file://`) won't work.
+
+```bash
+# any static server works, for example:
+python -m http.server 8080
+# or
+npm start            # runs `npx serve` on port 8080
+```
+
+Then open <http://localhost:8080>.
+
+## Deploy to GitHub Pages
+
+1. Create an empty repository on GitHub (no README, so there's nothing to merge), then push:
+   ```bash
+   git remote add origin https://github.com/<you>/<repo>.git
+   git push -u origin main
+   ```
+2. In the repository, open **Settings → Pages** and set **Source** to **GitHub Actions**.
+3. The **Deploy to GitHub Pages** workflow runs on every push to `main` (it's also under the *Actions* tab). When it finishes, the site is live at `https://<you>.github.io/<repo>/`.
+
+All paths are relative, so the app works under any repository name or a custom domain.
+
+## How caching works
+
+There are two separate caches.
+
+**1. The app itself (service worker, `sw.js`)**
+
+- On deploy, the workflow stamps `sw.js` with a unique `BUILD_ID` (commit SHA + run number).
+- Installed users get the app from the cache, so it starts instantly and works offline. Every file in a version is cached together, so a user never ends up with a mix of old and new files.
+- After a new deploy the app downloads the new version in the background, then shows **"Nueva versión disponible · Actualizar"**. Clicking it saves the session, switches versions and reloads. Old caches are deleted.
+- Google Fonts (Google Sans and the icon font) are cached too, so icons still render offline.
+- Without the stamp (when served locally, or published with *Deploy from a branch* instead of the workflow) the service worker uses **network-first**: you always get the latest files when online, and the cached copy when offline. That's why local edits show up on a normal reload.
+
+**2. Your work (IndexedDB + localStorage)**
+
+- Each image (photo, cutout, reference) is stored **once** as a binary Blob with a stable id. History items and layers point to those ids, so one cutout used in five layers is stored once.
+- The session description (layer positions, history, which photo is open) is a small JSON record. Saves happen automatically, debounced, never out of order, and immediately when the tab is hidden or closed.
+- Images nobody uses any more are removed from storage automatically.
+- The app asks the browser for persistent storage, so the browser won't evict it on its own.
+- **Limpiar caché** (in the history panel) deletes everything after a confirmation.
+- Sessions saved by the old single-file version are migrated automatically on first load.
+
+> GitHub Pages serves all your repos from the same origin (`<you>.github.io`). Every cache and storage key here is prefixed with `scrap-studio` / `ScrapStudio`, so it won't collide with your other projects.
+
+## Project structure
+
+```
+index.html              App markup
+manifest.webmanifest    PWA manifest (name, icons, file handlers)
+sw.js                   Service worker (offline cache + updates)
+css/
+  theme.css             Design tokens (dark/light), reset
+  layout.css            Page layout, responsive rules
+  components.css        Buttons, sliders, layers, history, toasts
+js/
+  main.js               Entry point: wiring + startup
+  theme-boot.js         Applies the saved theme before first paint
+  dom.js / state.js     Element references, safe DOM helper, app state
+  ui.js                 Toasts, sliders, settings, button states
+  storage.js            IndexedDB + localStorage (low level)
+  assets.js             In-memory image registry (object URLs)
+  session.js            Autosave / restore / migration
+  viewport.js           Canvas sizing, zoom, fit, render scheduling
+  tear-engine.js        Procedural torn-paper generator (pure)
+  tear-mode.js          Cut mode: photos, lasso render, cutouts
+  board.js              Canvas mode: layers, rendering, export
+  history.js            Cutout history panel
+  input.js              Pointer, touch/pinch, keyboard, drag & drop, paste
+  modes.js              Mode/tool/theme/sidebar switching
+  sample.js             Procedural sample photo
+  pwa.js                SW registration, update prompt, install button
+icons/                  App icons (SVG + PNG, maskable, Apple touch)
+tools/
+  generate-icons.mjs    Regenerates the PNG icons (no dependencies)
+  verify-precache.mjs   Checks sw.js lists every app file (also runs in CI)
+.github/workflows/
+  deploy.yml            Builds & deploys to GitHub Pages
+```
+
+## Maintenance notes
+
+- **Adding a file** (new JS module, CSS or icon): add it to `PRECACHE` in `sw.js`, otherwise it won't be available offline. `npm run verify` checks this, and the deploy fails if the list is out of date.
+- **Adding an icon** (Material Symbols): the font is loaded as a subset containing only the icons the app uses. Add the new icon's name to `icon_names=` in the font `<link>` in `index.html`, keeping the list in **alphabetical order**.
+- **Changing the logo**: edit `icons/icon.svg` and the shapes in `tools/generate-icons.mjs`, then run `npm run icons`.
+- `CACHE_VERSION` in `sw.js` only needs a bump if you deploy without the workflow and want to force a cache refresh.

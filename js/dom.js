@@ -1,0 +1,53 @@
+// Referencias DOM y un pequeño helper para crear nodos de forma segura
+// (sin innerHTML: los nombres de archivo nunca se interpretan como HTML).
+
+const IDS = [
+  'appViewport', 'halftoneBg', 'mainCanvas', 'emptyStage', 'sourceTabsBar', 'sidebar',
+  'fileInput', 'refFileInput',
+  'modeTearBtn', 'modeCanvasBtn', 'tearControls', 'canvasControls',
+  'btnUpload', 'btnEmptyUpload', 'btnSample', 'btnEmptySample',
+  'btnAddRefTop', 'btnAddRefSidebar', 'btnExportPng', 'btnInstallApp',
+  'btnZoomOut', 'btnZoomIn', 'btnFit', 'zoomReadout', 'btnTheme', 'themeIcon', 'btnToggleSidebar',
+  'toolLasso', 'toolPan', 'btnUndo', 'btnClearCanvas',
+  'btnViewRotLeft', 'btnViewRotReset', 'btnViewRotRight', 'statusText', 'statusDot',
+  'sliderRoughness', 'sliderBorder', 'sliderFibers', 'sliderNoise', 'sliderShadow', 'chkAutoCopy',
+  'valRoughness', 'valBorder', 'valFibers', 'valNoise', 'valShadow',
+  'bgSwatches', 'sliderLayerOpacity', 'valLayerOpacity', 'btnLayerLock', 'btnLayerDelete',
+  'layersCount', 'layersList',
+  'btnReroll', 'btnClearHistory', 'historyCount', 'historyGrid', 'toastStack'
+];
+
+export const els = Object.fromEntries(IDS.map((id) => {
+  const node = document.getElementById(id);
+  if (!node) console.warn(`[Scrap Studio] Falta el elemento #${id}`);
+  return [id, node];
+}));
+
+els.html = document.documentElement;
+els.themeColorMeta = document.querySelector('meta[name="theme-color"]');
+
+/**
+ * Crea un elemento. `props`: class, dataset, booleanos (draggable, disabled…)
+ * o atributos string. Los hijos string se insertan como texto, nunca como HTML.
+ */
+export function h(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value == null) continue;
+    if (key === 'class') node.className = value;
+    else if (key === 'dataset') Object.assign(node.dataset, value);
+    else if (typeof value === 'boolean') {
+      if (key in node) node[key] = value;
+      else if (value) node.setAttribute(key, '');
+    } else node.setAttribute(key, String(value));
+  }
+  for (const child of children.flat()) {
+    if (child == null || child === false) continue;
+    node.append(child instanceof Node ? child : String(child));
+  }
+  return node;
+}
+
+export function icon(name, extraClass = '') {
+  return h('span', { class: `material-symbols-outlined ${extraClass}`.trim(), 'aria-hidden': 'true' }, name);
+}
