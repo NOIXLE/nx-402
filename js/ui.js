@@ -62,19 +62,19 @@ export function updateSliderLabels() {
   els.valFibers.textContent = `${els.sliderFibers.value}%`;
   els.valNoise.textContent = `${els.sliderNoise.value}%`;
   els.valShadow.textContent = `${els.sliderShadow.value}%`;
-  [els.sliderRoughness, els.sliderBorder, els.sliderFibers, els.sliderNoise, els.sliderShadow, els.sliderLayerOpacity]
+  els.valDepth.textContent = `${els.sliderDepth.value}%`;
+  [els.sliderRoughness, els.sliderBorder, els.sliderFibers, els.sliderNoise, els.sliderShadow, els.sliderDepth, els.sliderLayerOpacity]
     .forEach(updateSliderFill);
 }
 
 export function getParams() {
-  const shadow = parseInt(els.sliderShadow.value, 10) / 100;
   return {
     roughness: parseInt(els.sliderRoughness.value, 10) / 100,
     borderWidth: parseInt(els.sliderBorder.value, 10),
     fiberStrength: parseInt(els.sliderFibers.value, 10) / 100,
     noiseStrength: parseInt(els.sliderNoise.value, 10) / 100,
-    shadowStrength: shadow,
-    sssStrength: Math.min(1, shadow * 0.92)
+    shadowStrength: parseInt(els.sliderShadow.value, 10) / 100,
+    depthStrength: parseInt(els.sliderDepth.value, 10) / 100
   };
 }
 
@@ -102,6 +102,7 @@ export function collectSettings() {
     fibers: Number(els.sliderFibers.value),
     noise: Number(els.sliderNoise.value),
     shadow: Number(els.sliderShadow.value),
+    depth: Number(els.sliderDepth.value),
     autoCopy: els.chkAutoCopy.checked,
     boardBg: state.boardBg
   };
@@ -115,6 +116,7 @@ export function applySettings(saved) {
   els.sliderFibers.value = s.fibers;
   els.sliderNoise.value = s.noise;
   els.sliderShadow.value = s.shadow;
+  els.sliderDepth.value = s.depth;
   els.chkAutoCopy.checked = !!s.autoCopy;
   state.boardBg = s.boardBg;
   updateSliderLabels();

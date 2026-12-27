@@ -1,8 +1,9 @@
 // Input: pointer (mouse, pen and touch with pinch), wheel, keyboard,
-// drag & drop, and pasting images from the clipboard.
+// drag & drop, and the clipboard (layers and images).
 import { els } from './dom.js';
-import { state, findLayer, getSelectedUnlockedLayers } from './state.js';
-import { clamp, isImageFile, isTextEntryTarget, isInteractiveTarget } from './utils.js';
+import { state, findLayer, getSelectedUnlockedLayers, isInteracting } from './state.js';
+import { expandToGroups, raiseLayers, duplicateLayers } from './layers.js';
+import { clamp, uid, isImageFile, isTextEntryTarget, isInteractiveTarget } from './utils.js';
 import { setStatus } from './ui.js';
 import { scheduleSave } from './session.js';
 import { undo, redo, beginGesture, endGesture } from './undo.js';
@@ -11,7 +12,10 @@ import {
   zoomAt, fitActive, getViewXform, setViewXform, zoomLimits, canNavigate, updateZoomUI
 } from './viewport.js';
 import { commitCutout, addSourceFiles } from './tear-mode.js';
-import { hitTestLayer, getScaleHandlePosition, deleteSelectedLayers, selectLayersUI, addReferenceFiles } from './board.js';
+import {
+  hitTestLayer, getSelectionHandle, deleteSelectedLayers, selectLayers, selectLayersUI, selectAllLayers, addReferenceFiles,
+  duplicateSelected, groupSelected, ungroupSelected, copySelected, cutSelected, pasteClipboard
+} from './board.js';
 import { addHistoryItemToBoard } from './history.js';
 import { setTool } from './modes.js';
 
@@ -34,6 +38,7 @@ function dragLabel() {
   switch (state.dragMode) {
     case 'scale': return many ? 'Resize layers' : 'Resize layer';
     case 'rotate': return many ? 'Rotate layers' : 'Rotate layer';
+    case 'duplicate': return many ? 'Duplicate layers' : 'Duplicate layer';
     default: return many ? 'Move layers' : 'Move layer';
   }
 }
@@ -41,6 +46,7 @@ function dragLabel() {
 function finishLayerDrag() {
   endGesture(dragLabel());
   state.dragMode = null;
+  state.dragDuplicate = false;
   scheduleSave();
 }
 
@@ -149,52 +155,64 @@ function onPointerDown(e) {
   }
 
   // Round resize handle (bigger hit area on touch screens)
-  if (state.selectedLayerIds.length === 1) {
-    const sel = findLayer(state.selectedLayerIds[0]);
-    if (sel && !sel.locked) {
-      const hp = getScaleHandlePosition(sel);
-      const hitR = (e.pointerType === 'touch' ? 26 : 18) / state.boardScale;
-      if (Math.hypot(bpt.x - hp.x, bpt.y - hp.y) <= hitR) {
-        beginGesture();
-        state.dragMode = 'scale';
-        state.dragCenter = { x: sel.x, y: sel.y };
-        state.dragStartDist = Math.max(10, Math.hypot(bpt.x - sel.x, bpt.y - sel.y));
-        state.dragInitialLayers = snapshotLayers([sel]);
-        canvas.classList.add('mode-resizing');
-        return;
-      }
+  const handle = getSelectionHandle();
+  if (handle) {
+    const hitR = (e.pointerType === 'touch' ? 26 : 18) / state.boardScale;
+    if (Math.hypot(bpt.x - handle.x, bpt.y - handle.y) <= hitR) {
+      const c = handle.center;
+      beginGesture();
+      state.dragMode = 'scale';
+      state.dragCenter = c;
+      state.dragStartDist = Math.max(10, Math.hypot(bpt.x - c.x, bpt.y - c.y));
+      state.dragInitialLayers = snapshotLayers(handle.layers);
+      canvas.classList.add('mode-resizing');
+      return;
     }
   }
 
-  // Silhouette hit-test (top to bottom)
-  let hit = null;
-  for (let i = state.layers.length - 1; i >= 0; i--) {
-    if (hitTestLayer(state.layers[i], bpt.x, bpt.y)) { hit = state.layers[i]; break; }
-  }
+  const hit = layerAt(bpt);
 
   if (hit) {
     // Start recording before bring-to-front so it's part of the same undo step
     beginGesture();
+    // A group is grabbed as one piece (double-click picks a single cutout in it)
+    const unit = expandToGroups([hit.id]);
+    const current = state.selectedLayerIds;
     if (e.shiftKey) {
-      state.selectedLayerIds = state.selectedLayerIds.includes(hit.id)
-        ? state.selectedLayerIds.filter((id) => id !== hit.id)
-        : [...state.selectedLayerIds, hit.id];
+      selectLayers(current.includes(hit.id)
+        ? current.filter((id) => !unit.includes(id))
+        : [...new Set([...current, ...unit])], hit.id);
     } else {
-      if (!state.selectedLayerIds.includes(hit.id)) state.selectedLayerIds = [hit.id];
-      // Bring to front when grabbed
-      state.layers = state.layers.filter((l) => l.id !== hit.id);
-      state.layers.push(hit);
+      selectLayers(current.includes(hit.id) ? current : unit, hit.id);
+      // Collage only, by design: grabbing paper puts it on top. Other sections (the
+      // future art mode) must not reorder layers on click. Alt+drag leaves the originals alone.
+      if (!e.altKey) raiseLayers(state.selectedLayerIds);
     }
-    state.selectedLayerId = hit.id;
+    state.dragDuplicate = e.altKey && !e.shiftKey;
     state.dragMode = 'move';
     state.dragStartBoard = bpt;
     state.dragInitialLayers = snapshotLayers(getSelectedUnlockedLayers());
   } else {
-    if (!e.shiftKey) { state.selectedLayerIds = []; state.selectedLayerId = null; }
+    if (!e.shiftKey) selectLayers([]);
     state.dragMode = 'marquee';
     state.dragStartBoard = bpt;
     state.marqueeRect = { x: bpt.x, y: bpt.y, w: 0, h: 0 };
   }
+  selectLayersUI();
+}
+
+/** Topmost unlocked layer under a canvas point (by silhouette). */
+function layerAt(p) {
+  return state.layers.findLast((l) => hitTestLayer(l, p.x, p.y)) || null;
+}
+
+/** Double click: pick a single cutout inside a group. */
+function onDoubleClick(e) {
+  if (state.mode !== 'canvas' || e.button !== 0 || e.shiftKey) return;
+  const pt = canvasPoint(e);
+  const hit = layerAt(screenToBoard(pt.x, pt.y));
+  if (!hit || hit.groupId == null) return;
+  selectLayers([hit.id]);
   selectLayersUI();
 }
 
@@ -236,9 +254,20 @@ function onPointerMove(e) {
 
   if (state.mode !== 'canvas' || !state.dragMode) return;
   const bpt = screenToBoard(pt.x, pt.y);
+
+  if (state.dragDuplicate) {
+    if (Math.hypot(bpt.x - state.dragStartBoard.x, bpt.y - state.dragStartBoard.y) * state.boardScale < 4) return;
+    state.dragDuplicate = false;
+    // Copies are dragged; the whole gesture is one undo step
+    const clones = duplicateLayers(getSelectedUnlockedLayers().map((l) => l.id), 0, 0);
+    selectLayers(clones.map((l) => l.id));
+    state.dragInitialLayers = snapshotLayers(clones);
+    state.dragMode = 'duplicate';
+    selectLayersUI();
+  }
   const multi = state.dragInitialLayers.length > 1;
 
-  if (state.dragMode === 'move') {
+  if (state.dragMode === 'move' || state.dragMode === 'duplicate') {
     const dx = bpt.x - state.dragStartBoard.x, dy = bpt.y - state.dragStartBoard.y;
     for (const init of state.dragInitialLayers) {
       const l = findLayer(init.id);
@@ -298,9 +327,8 @@ function endInteraction() {
     const r = state.marqueeRect;
     const hits = state.layers.filter((l) => !l.locked && l.x >= r.x && l.x <= r.x + r.w && l.y >= r.y && l.y <= r.y + r.h);
     if (hits.length || r.w > 2 || r.h > 2) {
-      const ids = new Set([...state.selectedLayerIds, ...hits.map((l) => l.id)]);
-      state.selectedLayerIds = [...ids];
-      state.selectedLayerId = hits[hits.length - 1]?.id ?? state.selectedLayerId;
+      const ids = new Set([...state.selectedLayerIds, ...expandToGroups(hits.map((l) => l.id))]);
+      selectLayers([...ids], hits.at(-1)?.id ?? state.selectedLayerId);
     }
     state.marqueeRect = null;
     state.dragMode = null;
@@ -358,6 +386,15 @@ function onKeyDown(e) {
   // Undo: Ctrl/Cmd+Z · Redo: Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z
   if (mod && key === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
   if (mod && key === 'y') { e.preventDefault(); redo(); return; }
+  if (mod && !e.altKey && state.mode === 'canvas' && ['d', 'g', 'a'].includes(key)) {
+    e.preventDefault(); // these are browser shortcuts too (bookmark, find next, select all)
+    if (e.repeat || isInteracting()) return;
+    if (key === 'd') duplicateSelected();
+    else if (key === 'a') selectAllLayers();
+    else if (e.shiftKey) ungroupSelected();
+    else groupSelected();
+    return;
+  }
   if (mod || e.altKey) return;
 
   if (key === 'l') setTool('lasso');
@@ -425,10 +462,31 @@ function initDragAndDrop() {
   window.addEventListener('drop', (e) => { e.preventDefault(); clear(); });
 }
 
-// --- Paste (Ctrl+V) ---
-function initPaste() {
+// --- Copy, cut and paste (Ctrl+C / X / V) ---
+// Copying layers puts a marker on the system clipboard, so pasting always uses
+// whatever was copied last: these layers, or an image from anywhere else.
+const LAYERS_TYPE = 'application/x-scrap-layers';
+
+function initClipboard() {
+  let marker = null;
+  const onCopy = (action) => (e) => {
+    if (state.mode !== 'canvas' || isInteracting() || isTextEntryTarget(e.target)) return;
+    if (window.getSelection()?.toString()) return; // regular text copy
+    if (!action()) return;
+    marker = uid();
+    e.preventDefault();
+    e.clipboardData.setData(LAYERS_TYPE, marker);
+  };
+  document.addEventListener('copy', onCopy(copySelected));
+  document.addEventListener('cut', onCopy(cutSelected));
+
   document.addEventListener('paste', (e) => {
-    if (isTextEntryTarget(e.target)) return;
+    if (isTextEntryTarget(e.target) || isInteracting()) return;
+    if (marker && e.clipboardData?.getData(LAYERS_TYPE) === marker) {
+      e.preventDefault();
+      if (state.mode === 'canvas') pasteClipboard();
+      return;
+    }
     const files = Array.from(e.clipboardData?.files || []).filter(isImageFile);
     if (!files.length) return;
     e.preventDefault();
@@ -447,6 +505,7 @@ export function initInput() {
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
+  canvas.addEventListener('dblclick', onDoubleClick);
   canvas.addEventListener('wheel', onWheel, { passive: false });
 
   window.addEventListener('keydown', onKeyDown);
@@ -454,5 +513,5 @@ export function initInput() {
   window.addEventListener('blur', releaseSpace);
 
   initDragAndDrop();
-  initPaste();
+  initClipboard();
 }

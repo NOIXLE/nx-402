@@ -11,7 +11,7 @@
  * When you add a file to the app, add it to PRECACHE.
  * `node tools/verify-precache.mjs` checks this (so does the deploy workflow).
  */
-const CACHE_VERSION = '2.1.0';
+const CACHE_VERSION = '2.2.0';
 const BUILD_ID = 'dev';
 const IS_DEV = BUILD_ID === 'dev';
 
@@ -42,6 +42,9 @@ const PRECACHE = [
   'js/tear-mode.js',
   'js/history.js',
   'js/board.js',
+  'js/layers.js',
+  'js/layers-panel.js',
+  'js/paper-compositor.js',
   'js/modes.js',
   'js/input.js',
   'js/sample.js',

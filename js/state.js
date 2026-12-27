@@ -8,6 +8,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
   fibers: 0,
   noise: 65,
   shadow: 60,
+  depth: 35,
   autoCopy: true,
   boardBg: 'checker-dark'
 });
@@ -52,16 +53,19 @@ export const state = {
   boardOffsetY: 0,
   layers: [],              // see board.js → addLayerFromAsset()
   nextLayerId: 1,
+  groups: [],              // { id, name, collapsed }; members point here via layer.groupId
+  nextGroupId: 1,
+  clipboard: null,         // copied layers, see layers.js → copyLayers()
   selectedLayerId: null,
   selectedLayerIds: [],
   dragMode: null,          // 'move' | 'scale' | 'rotate' | 'marquee'
   dragStartBoard: { x: 0, y: 0 },
   dragInitialLayers: [],
+  dragDuplicate: false,    // Alt+drag: duplicate as soon as the pointer moves
   dragCenter: { x: 0, y: 0 },
   dragStartAngle: 0,
   dragStartDist: 1,
   marqueeRect: null,
-  dragReorderId: null,
 
   // --- Touch gestures ---
   pointers: new Map(),     // pointerId → { x, y }
@@ -78,6 +82,16 @@ export function getActiveSource() {
 
 export function findLayer(id) {
   return state.layers.find((l) => l.id === id) || null;
+}
+
+/** The part of a layer that is saved and recorded in undo steps (no images or caches). */
+export function serializeLayer(l) {
+  return {
+    id: l.id, name: l.name, assetId: l.assetId, groupId: l.groupId ?? null,
+    x: l.x, y: l.y, w: l.w, h: l.h,
+    scale: l.scale, rotation: l.rotation,
+    opacity: l.opacity, locked: l.locked, isReference: l.isReference
+  };
 }
 
 export function getSelectedUnlockedLayers() {

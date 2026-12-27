@@ -13,14 +13,20 @@ Paper-tear cutout & collage studio that runs entirely in the browser. Lasso any 
 | --- | --- |
 | Open, drag-drop or **paste** (Ctrl+V) several photos | Drag cutouts from the history onto the board |
 | Freehand lasso → torn-paper cutout | Move, **right-drag to rotate**, Ctrl-drag or corner handle to resize |
-| Roughness, border, fibers, paper texture | Multi-select (Shift, marquee), lock, opacity, reorder layers |
-| Re-roll a cutout's tear | Locked reference images / sketches |
+| Roughness, border, fibers, paper texture | Multi-select (Shift, marquee), lock, opacity, reorder and rename layers |
+| Re-roll a cutout's tear | **Groups**, duplicate, copy / cut / paste of layers and whole groups |
+|  | Locked reference images / sketches |
+|  | **One shadow for the whole collage**, plus a faint shade between cutouts |
 | Auto-copy cutouts to the clipboard | **Canvas size**: presets (4:3, 16:9, square, 4:5, 9:16 story, A4, US Letter) or any custom size from 100 to 8000 px |
 |  | Export a transparent PNG (share sheet on mobile) |
 
-**Undo / redo:** `Ctrl+Z` undoes, `Ctrl+Y` (or `Ctrl+Shift+Z`) redoes. On macOS use `Cmd`. The undo and redo buttons are in the bottom dock, and their tooltip names the step. Everything that changes your work can be undone: opening and closing photos, cutouts, re-rolls, deleting cutouts, adding, moving, resizing, rotating, reordering, locking and deleting layers, opacity, background and canvas size. A whole drag counts as one step. Up to 100 steps are kept per session; reloading the page starts a fresh history.
+**Undo / redo:** `Ctrl+Z` undoes, `Ctrl+Y` (or `Ctrl+Shift+Z`) redoes. On macOS use `Cmd`. The undo and redo buttons are in the bottom dock, and their tooltip names the step. Everything that changes your work can be undone: opening and closing photos, cutouts, re-rolls, deleting cutouts, adding, moving, resizing, rotating, reordering, grouping, copying, renaming, locking and deleting layers, opacity, background and canvas size. A whole drag counts as one step. Up to 100 steps are kept per session; reloading the page starts a fresh history.
 
-**Shortcuts:** `L` lasso, `H` / hold `Space` pan, `Ctrl+Z` / `Ctrl+Y` undo / redo, `Ctrl+0` fit view, `+`/`-` zoom, `Del` delete layers, `Esc` cancel. Two-finger pinch zooms on touch screens.
+**Shortcuts:** `L` lasso, `H` / hold `Space` pan, `Ctrl+Z` / `Ctrl+Y` undo / redo, `Ctrl+0` fit view, `+`/`-` zoom, `Del` delete layers, `Ctrl+D` or `Alt`-drag duplicate, `Ctrl+C` / `X` / `V` copy / cut / paste, `Ctrl+G` / `Ctrl+Shift+G` group / ungroup, `Ctrl+A` select all, `Esc` cancel. Two-finger pinch zooms on touch screens.
+
+**Groups:** clicking any piece of a group on the canvas grabs the whole group; double-click picks a single piece. In the layers panel, drag layers into or out of a group, and double-click a name to rename it.
+
+**Shadows:** cutouts are treated as glued together into one sheet, and only that sheet casts a shadow on the canvas, so stacking more pieces never makes it darker. Shadow size is relative to the canvas size.
 
 Resizing the canvas keeps your composition centered.
 
@@ -96,7 +102,10 @@ js/
   viewport.js           Canvas sizing, zoom, fit, render scheduling
   tear-engine.js        Procedural torn-paper generator (pure)
   tear-mode.js          Cut mode: photos, lasso render, cutouts
-  board.js              Canvas mode: layers, rendering, canvas size, export
+  board.js              Canvas mode: rendering, selection actions, canvas size, export
+  layers.js             Layer model: order, groups, copies (no DOM)
+  layers-panel.js       Layers panel: list, groups, drag to reorder, rename
+  paper-compositor.js   Glues cutouts into one sheet and draws its shadow (no app state)
   history.js            Cutout history panel
   input.js              Pointer, touch/pinch, keyboard, drag & drop, paste
   modes.js              Mode/tool/theme/sidebar switching

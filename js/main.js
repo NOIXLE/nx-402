@@ -16,10 +16,11 @@ import { initViewport, requestRender, fitActive, fitBoard, zoomCenter, setViewRo
 import { initSourceTabs, renderSourceTabs, switchActiveSource, syncActiveSource, closeSource, addSourceFiles } from './tear-mode.js';
 import { initHistory, renderHistory, rerollSelected } from './history.js';
 import {
-  initBoard, renderLayersList, syncSelectedLayerControls, refreshLayersUI, addReferenceFiles,
-  exportBoardPng, toggleSelectedLock, setSelectedOpacity, deleteSelectedLayers,
-  setBoardBackground, syncBoardSizeControls
+  initBoard, refreshLayersUI, addReferenceFiles, exportBoardPng, toggleSelectedLock, setSelectedOpacity,
+  deleteSelectedLayers, duplicateSelected, groupSelected, ungroupSelected, setBoardBackground, syncBoardSizeControls
 } from './board.js';
+import { initLayersPanel, renderLayersList, syncSelectedLayerControls } from './layers-panel.js';
+import { clearCompositorCache } from './paper-compositor.js';
 import { initInput } from './input.js';
 import { setMode, setTool, toggleTheme, toggleSidebar } from './modes.js';
 import { loadSampleFlower } from './sample.js';
@@ -67,7 +68,7 @@ function wireControls() {
   // Tools and tear settings
   els.toolLasso.addEventListener('click', () => setTool('lasso'));
   els.toolPan.addEventListener('click', () => setTool('pan'));
-  [els.sliderRoughness, els.sliderBorder, els.sliderFibers, els.sliderNoise, els.sliderShadow].forEach((slider) => {
+  [els.sliderRoughness, els.sliderBorder, els.sliderFibers, els.sliderNoise, els.sliderShadow, els.sliderDepth].forEach((slider) => {
     slider.addEventListener('input', () => {
       updateSliderLabels();
       if (state.mode === 'canvas') requestRender();
@@ -91,7 +92,10 @@ function wireControls() {
   });
   els.sliderLayerOpacity.addEventListener('change', () => endGesture('Layer opacity'));
   els.btnLayerLock.addEventListener('click', toggleSelectedLock);
-  els.btnLayerDelete.addEventListener('click', deleteSelectedLayers);
+  els.btnLayerDelete.addEventListener('click', () => deleteSelectedLayers());
+  els.btnLayerDuplicate.addEventListener('click', duplicateSelected);
+  els.btnGroup.addEventListener('click', groupSelected);
+  els.btnUngroup.addEventListener('click', ungroupSelected);
 
   // History
   els.btnReroll.addEventListener('click', rerollSelected);
@@ -122,10 +126,12 @@ async function clearEverything() {
   Object.assign(state, {
     history: [], selectedId: null, nextId: 1,
     layers: [], selectedLayerId: null, selectedLayerIds: [], nextLayerId: 1,
+    groups: [], nextGroupId: 1, clipboard: null,
     sources: [], activeSourceId: null, nextSourceId: 1,
     image: null, imgW: 0, imgH: 0, lassoPoints: [], isDrawing: false,
     boardW: BOARD_DEFAULT.w, boardH: BOARD_DEFAULT.h
   });
+  clearCompositorCache();
   setViewRotation(0);
   // Reset settings but keep the chosen theme
   applySettings({ ...SETTINGS_DEFAULTS, theme: els.html.dataset.theme });
@@ -157,6 +163,7 @@ async function init() {
   initSourceTabs();
   initHistory();
   initBoard();
+  initLayersPanel();
   initInput();
   wireControls();
   wireLifecycle();

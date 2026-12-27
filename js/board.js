@@ -1,15 +1,19 @@
 // Canvas mode: layers, board rendering, selection outline, canvas size and export.
-import { els, h, icon } from './dom.js';
-import { state, findLayer, BOARD_LIMITS } from './state.js';
+import { els } from './dom.js';
+import { state, getSelectedUnlockedLayers, BOARD_LIMITS } from './state.js';
 import { clamp, canvasToBlob, saveOrShareBlob, timestampForFile } from './utils.js';
 import { showToast, setStatus, getParams, updateSliderFill, updateActionButtons, layerCountLabel } from './ui.js';
+import {
+  getSelectedLayers, fullySelectedGroups, createGroup, dissolveGroups, duplicateLayers, copyLayers, pasteLayers, normalizeGroups
+} from './layers.js';
+import { renderLayersList, syncSelectedLayerControls, updateLayerRowMeta } from './layers-panel.js';
+import { paintLayers, shadowReach } from './paper-compositor.js';
 import { getAsset, registerBlob } from './assets.js';
 import { scheduleSave, whenRestored } from './session.js';
 import { checkpoint } from './undo.js';
 import { applyViewTransform, requestRender, fitBoard } from './viewport.js';
 
 const ACCENT = '#3b82f6';
-const LAYERS_EMPTY_TEXT = 'Drag cutouts from the history onto the canvas, or add a reference image.';
 
 // --- Per-layer caches (generated on demand) ---
 const checkerCache = {};
@@ -79,7 +83,31 @@ function getSilhouetteOutline(layer, dpr) {
   return layer.outline;
 }
 
-export function getScaleHandlePosition(layer) {
+/** Axis-aligned bounds of several layers, in canvas units. */
+export function layersBounds(layers) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const l of layers) {
+    const cos = Math.abs(Math.cos(l.rotation)), sin = Math.abs(Math.sin(l.rotation));
+    const hw = ((l.w * cos + l.h * sin) * l.scale) / 2, hh = ((l.w * sin + l.h * cos) * l.scale) / 2;
+    x0 = Math.min(x0, l.x - hw); x1 = Math.max(x1, l.x + hw);
+    y0 = Math.min(y0, l.y - hh); y1 = Math.max(y1, l.y + hh);
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/** Resize handle of the current selection: { x, y, center, layers }, or null. */
+export function getSelectionHandle() {
+  const layers = getSelectedUnlockedLayers();
+  if (!layers.length) return null;
+  if (layers.length === 1) {
+    const [l] = layers;
+    return { ...getScaleHandlePosition(l), center: { x: l.x, y: l.y }, layers };
+  }
+  const b = layersBounds(layers);
+  return { x: b.x + b.w, y: b.y + b.h, center: { x: b.x + b.w / 2, y: b.y + b.h / 2 }, bounds: b, layers };
+}
+
+function getScaleHandlePosition(layer) {
   const hw = (layer.w * layer.scale) / 2;
   const hh = (layer.h * layer.scale) / 2;
   const cos = Math.cos(layer.rotation), sin = Math.sin(layer.rotation);
@@ -104,24 +132,43 @@ export function hitTestLayer(layer, bx, by) {
   return true;
 }
 
-// --- Shared drawing (screen and export) ---
-function drawLayers(g, params, shadowFactor) {
-  for (const layer of state.layers) {
-    g.save();
-    g.globalAlpha = layer.opacity;
-    if (!layer.isReference && params.shadowStrength > 0.01) {
-      // shadowBlur/offset ignore the transform matrix, so scale them by hand
-      g.shadowColor = `rgba(10, 12, 16, ${0.42 * params.shadowStrength})`;
-      g.shadowBlur = (10 + params.shadowStrength * 20) * shadowFactor;
-      g.shadowOffsetX = (3 + params.shadowStrength * 5) * shadowFactor;
-      g.shadowOffsetY = (5 + params.shadowStrength * 11) * shadowFactor;
-    }
-    g.translate(layer.x, layer.y);
-    g.rotate(layer.rotation);
-    g.scale(layer.scale, layer.scale);
-    g.drawImage(layer.img, -layer.w / 2, -layer.h / 2, layer.w, layer.h);
-    g.restore();
+/**
+ * Draws the layers on screen. They are composed in whole device pixels, aligned
+ * with the canvas (not with the rotated view), limited to the visible area.
+ */
+function drawBoardLayers(ctx, view) {
+  const { dpr } = view;
+  const scale = state.boardScale * dpr;
+  const ox = state.boardOffsetX * dpr, oy = state.boardOffsetY * dpr;
+  const W = view.w * dpr, H = view.h * dpr;
+  const cos = Math.cos(state.viewRotation), sin = Math.sin(state.viewRotation);
+  const halfW = (W * Math.abs(cos) + H * Math.abs(sin)) / 2, halfH = (W * Math.abs(sin) + H * Math.abs(cos)) / 2;
+  const reach = shadowReach(state.boardW, state.boardH) * scale;
+  // Visible area ∩ canvas, plus a margin so shadows cast from just outside still show
+  const x0 = Math.floor(Math.max(W / 2 - halfW, ox) - reach), y0 = Math.floor(Math.max(H / 2 - halfH, oy) - reach);
+  const x1 = Math.ceil(Math.min(W / 2 + halfW, ox + state.boardW * scale) + reach);
+  const y1 = Math.ceil(Math.min(H / 2 + halfH, oy + state.boardH * scale) + reach);
+  if (x1 <= x0 || y1 <= y0) return;
+
+  const params = getParams();
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (Math.abs(state.viewRotation) > 0.0001) {
+    ctx.translate(W / 2, H / 2);
+    ctx.rotate(state.viewRotation);
+    ctx.translate(-W / 2, -H / 2);
   }
+  ctx.translate(x0, y0);
+  paintLayers(ctx, state.layers, {
+    frame: { w: x1 - x0, h: y1 - y0, scale, tx: ox - x0, ty: oy - y0, quality: 'medium' },
+    boardW: state.boardW,
+    boardH: state.boardH,
+    shadow: params.shadowStrength,
+    depth: params.depthStrength,
+    rotation: state.viewRotation,
+    cache: true
+  });
+  ctx.restore();
 }
 
 export function renderBoard(ctx, view) {
@@ -154,7 +201,7 @@ export function renderBoard(ctx, view) {
     ctx.fillStyle = state.boardBg;
     ctx.fillRect(0, 0, state.boardW, state.boardH);
   }
-  drawLayers(ctx, getParams(), bs * view.dpr);
+  drawBoardLayers(ctx, view);
   ctx.restore();
 
   // Subtle board border
@@ -163,8 +210,10 @@ export function renderBoard(ctx, view) {
   ctx.strokeRect(0, 0, state.boardW, state.boardH);
 
   // Outline of the selected layers
-  for (const layer of state.layers) {
-    if (!state.selectedLayerIds.includes(layer.id)) continue;
+  const framed = fullySelectedGroups(state.selectedLayerIds);
+  for (const layer of getSelectedLayers()) {
+    // Whole groups only get the frame below: an outline per piece would hide the art
+    if (!layer.locked && framed.has(layer.groupId)) continue;
     const o = getSilhouetteOutline(layer, view.dpr);
     const padX = o.pad / o.sx, padY = o.pad / o.sy;
     ctx.save();
@@ -175,10 +224,19 @@ export function renderBoard(ctx, view) {
     ctx.restore();
   }
 
-  // Resize handle (single unlocked layer)
-  if (state.selectedLayerIds.length === 1) {
-    const sel = findLayer(state.selectedLayerIds[0]);
-    if (sel && !sel.locked) drawScaleHandle(ctx, getScaleHandlePosition(sel), bs);
+  // Resize handle, plus a frame around groups and multiple layers
+  const handle = state.dragMode === 'rotate' ? null : getSelectionHandle();
+  if (handle) {
+    if (handle.bounds) {
+      const b = handle.bounds;
+      ctx.save();
+      ctx.strokeStyle = ACCENT;
+      ctx.lineWidth = 1.25 / bs;
+      ctx.setLineDash([6 / bs, 5 / bs]);
+      ctx.strokeRect(b.x, b.y, b.w, b.h);
+      ctx.restore();
+    }
+    drawScaleHandle(ctx, handle, bs);
   }
 
   // Marquee selection
@@ -243,6 +301,7 @@ export function addLayerFromAsset(assetId, { name, kind = 'scrap', dropPos = nul
     id: state.nextLayerId++,
     name: name || (isRef ? 'Reference' : 'Cutout'),
     assetId,
+    groupId: null,
     img: asset.img,
     url: asset.url,
     w: asset.w,
@@ -280,118 +339,122 @@ export async function addReferenceFiles(files) {
   }
 }
 
-export function syncSelectedLayerControls() {
-  const sel = findLayer(state.selectedLayerId);
-  els.btnLayerDelete.disabled = state.selectedLayerIds.length === 0;
-  els.btnLayerLock.disabled = !sel;
-  els.sliderLayerOpacity.disabled = !sel;
-  if (sel) {
-    const pct = Math.round(sel.opacity * 100);
-    els.sliderLayerOpacity.value = pct;
-    els.valLayerOpacity.textContent = `${pct}%`;
-    els.btnLayerLock.querySelector('.material-symbols-outlined').textContent = sel.locked ? 'lock' : 'lock_open';
-  } else {
-    els.valLayerOpacity.textContent = '100%';
-  }
-  updateSliderFill(els.sliderLayerOpacity);
-}
-
-function layerMetaText(layer) {
-  return `${layer.isReference ? 'Reference' : 'Cutout'} · ${Math.round(layer.opacity * 100)}%`;
-}
-
-function layerButton(act, iconName, title, extra = '') {
-  return h('button', { type: 'button', class: `layer-btn ${extra}`.trim(), dataset: { act }, title, 'aria-label': title }, icon(iconName));
-}
-
-export function renderLayersList() {
-  els.layersCount.textContent = String(state.layers.length);
-  if (state.layers.length === 0) {
-    els.layersList.replaceChildren(h('div', { class: 'history-empty' }, icon('layers'), h('span', {}, LAYERS_EMPTY_TEXT)));
-    return;
-  }
-  // Top (front) to bottom (back)
-  const rows = [];
-  for (let i = state.layers.length - 1; i >= 0; i--) {
-    const layer = state.layers[i];
-    rows.push(h('div', {
-      class: 'layer-row' + (state.selectedLayerIds.includes(layer.id) ? ' selected' : ''),
-      draggable: true,
-      dataset: { id: layer.id }
-    },
-    h('span', { class: 'layer-drag', title: 'Drag to reorder' }, icon('drag_indicator')),
-    h('img', { class: 'layer-thumb', src: layer.url, alt: '', draggable: false, decoding: 'async' }),
-    h('div', { class: 'layer-info' },
-      h('span', { class: 'layer-name', title: layer.name }, layer.name),
-      h('span', { class: 'layer-meta' }, layerMetaText(layer))
-    ),
-    h('div', { class: 'layer-actions' },
-      layerButton('up', 'arrow_upward', 'Move layer up'),
-      layerButton('down', 'arrow_downward', 'Move layer down'),
-      layerButton('lock', layer.locked ? 'lock' : 'lock_open', layer.locked ? 'Unlock' : 'Lock', layer.locked ? 'locked' : '')
-    )));
-  }
-  els.layersList.replaceChildren(...rows);
-}
-
-function updateLayerRowMeta(layer) {
-  const meta = els.layersList.querySelector(`.layer-row[data-id="${layer.id}"] .layer-meta`);
-  if (meta) meta.textContent = layerMetaText(layer);
-}
-
-function handleLayerAction(layer, act) {
-  const idx = state.layers.indexOf(layer);
-  if (act === 'lock') {
-    checkpoint(layer.locked ? 'Unlock layer' : 'Lock layer');
-    layer.locked = !layer.locked;
-  } else if (act === 'up' && idx < state.layers.length - 1) {
-    checkpoint('Reorder layers');
-    [state.layers[idx], state.layers[idx + 1]] = [state.layers[idx + 1], state.layers[idx]];
-  } else if (act === 'down' && idx > 0) {
-    checkpoint('Reorder layers');
-    [state.layers[idx], state.layers[idx - 1]] = [state.layers[idx - 1], state.layers[idx]];
-  } else {
-    return;
-  }
-  refreshLayersUI();
-  scheduleSave();
-}
-
+// --- Actions on the selection ---
+/** Locks everything selected, or unlocks it if it was all locked already. */
 export function toggleSelectedLock() {
-  const sel = findLayer(state.selectedLayerId);
-  if (!sel) return;
-  checkpoint(sel.locked ? 'Unlock layer' : 'Lock layer');
-  sel.locked = !sel.locked;
+  setLocked(getSelectedLayers());
+}
+
+export function setLocked(layers) {
+  if (!layers.length) return;
+  const lock = !layers.every((l) => l.locked);
+  const what = layers.length > 1 ? 'layers' : 'layer';
+  checkpoint(`${lock ? 'Lock' : 'Unlock'} ${what}`);
+  for (const l of layers) l.locked = lock;
   refreshLayersUI();
   scheduleSave();
 }
 
 /** Live opacity change (the caller wraps the slider drag in an undo gesture). */
 export function setSelectedOpacity(pct) {
-  const sel = findLayer(state.selectedLayerId);
-  if (!sel) return;
-  sel.opacity = pct / 100;
+  const layers = getSelectedLayers();
+  if (!layers.length) return;
+  for (const l of layers) {
+    l.opacity = pct / 100;
+    updateLayerRowMeta(l);
+  }
   els.valLayerOpacity.textContent = `${pct}%`;
   updateSliderFill(els.sliderLayerOpacity);
-  updateLayerRowMeta(sel);
   requestRender();
   scheduleSave();
 }
 
-export function deleteSelectedLayers() {
-  if (!state.selectedLayerIds.length) return;
-  const removable = new Set(state.layers.filter((l) => state.selectedLayerIds.includes(l.id) && !l.locked).map((l) => l.id));
+export function deleteSelectedLayers({ label = 'Delete', toast = true } = {}) {
+  if (!state.selectedLayerIds.length) return false;
+  const removable = new Set(getSelectedUnlockedLayers().map((l) => l.id));
   if (!removable.size) {
     showToast('The selected layers are locked', 'warn');
-    return;
+    return false;
   }
-  checkpoint(removable.size > 1 ? 'Delete layers' : 'Delete layer');
+  checkpoint(removable.size > 1 ? `${label} layers` : `${label} layer`);
   state.layers = state.layers.filter((l) => !removable.has(l.id));
+  normalizeGroups();
   state.selectedLayerIds = [];
   state.selectedLayerId = null;
   refreshLayersUI();
   scheduleSave();
-  showToast(removable.size > 1 ? `${removable.size} layers deleted` : 'Layer deleted', 'info');
+  if (toast) showToast(removable.size > 1 ? `${removable.size} layers deleted` : 'Layer deleted', 'info');
+  return true;
+}
+
+export function selectLayers(ids, primary = ids.at(-1) ?? null) {
+  state.selectedLayerIds = ids;
+  state.selectedLayerId = primary;
+}
+
+export function selectAllLayers() {
+  selectLayers(state.layers.filter((l) => !l.locked).map((l) => l.id));
+  selectLayersUI();
+}
+
+const pasteStep = () => Math.min(state.boardW, state.boardH) * 0.025;
+
+export function duplicateSelected() {
+  if (!state.selectedLayerIds.length) return;
+  checkpoint(state.selectedLayerIds.length > 1 ? 'Duplicate layers' : 'Duplicate layer');
+  const step = pasteStep();
+  selectLayers(duplicateLayers(state.selectedLayerIds, step, step).map((l) => l.id));
+  refreshLayersUI();
+  scheduleSave();
+}
+
+export function groupSelected() {
+  if (state.selectedLayerIds.length < 2) {
+    showToast('Select two or more layers to group them (Shift + click)', 'info');
+    return;
+  }
+  checkpoint('Group layers');
+  createGroup(state.selectedLayerIds);
+  refreshLayersUI();
+  scheduleSave();
+}
+
+export function ungroupSelected() {
+  if (!getSelectedLayers().some((l) => l.groupId != null)) return;
+  checkpoint('Ungroup');
+  dissolveGroups(state.selectedLayerIds);
+  refreshLayersUI();
+  scheduleSave();
+}
+
+/** Returns false if there was nothing to copy. */
+export function copySelected() {
+  if (!state.selectedLayerIds.length) return false;
+  state.clipboard = copyLayers(state.selectedLayerIds);
+  const n = state.clipboard.layers.length;
+  showToast(n > 1 ? `${n} layers copied` : 'Layer copied', 'info', { duration: 1400 });
+  return true;
+}
+
+/** Cut never copies locked layers, because it can't remove them. */
+export function cutSelected() {
+  const unlocked = getSelectedUnlockedLayers().map((l) => l.id);
+  if (unlocked.length) {
+    state.clipboard = copyLayers(unlocked);
+    state.clipboard.pastes = -1; // the first paste goes back to the same spot
+  }
+  return deleteSelectedLayers({ label: 'Cut', toast: false });
+}
+
+export function pasteClipboard() {
+  const clip = state.clipboard;
+  if (!clip?.layers.length) return;
+  checkpoint(clip.layers.length > 1 ? 'Paste layers' : 'Paste layer');
+  clip.pastes++;
+  const offset = pasteStep() * clip.pastes;
+  selectLayers(pasteLayers(clip, offset, offset).map((l) => l.id));
+  refreshLayersUI();
+  scheduleSave();
 }
 
 export function selectLayersUI() {
@@ -447,73 +510,6 @@ export function setBoardSize(width, height) {
 }
 
 export function initBoard() {
-  const list = els.layersList;
-
-  list.addEventListener('click', (e) => {
-    const row = e.target.closest('.layer-row');
-    if (!row) return;
-    const layer = findLayer(Number(row.dataset.id));
-    if (!layer) return;
-    const btn = e.target.closest('button[data-act]');
-    if (btn) {
-      e.stopPropagation();
-      handleLayerAction(layer, btn.dataset.act);
-      return;
-    }
-    if (e.shiftKey) {
-      state.selectedLayerIds = state.selectedLayerIds.includes(layer.id)
-        ? state.selectedLayerIds.filter((id) => id !== layer.id)
-        : [...state.selectedLayerIds, layer.id];
-    } else {
-      state.selectedLayerIds = [layer.id];
-    }
-    state.selectedLayerId = layer.id;
-    selectLayersUI();
-  });
-
-  // Reorder by dragging rows
-  const clearDropMarks = () => list.querySelectorAll('.drag-over-top').forEach((r) => r.classList.remove('drag-over-top'));
-  list.addEventListener('dragstart', (e) => {
-    const row = e.target.closest('.layer-row');
-    if (!row) return;
-    state.dragReorderId = Number(row.dataset.id);
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('application/x-layer-id', row.dataset.id); // Firefox needs data to start the drag
-  });
-  list.addEventListener('dragover', (e) => {
-    const row = e.target.closest('.layer-row');
-    if (!row || state.dragReorderId == null || Number(row.dataset.id) === state.dragReorderId) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    if (!row.classList.contains('drag-over-top')) {
-      clearDropMarks();
-      row.classList.add('drag-over-top');
-    }
-  });
-  list.addEventListener('dragleave', (e) => {
-    const row = e.target.closest('.layer-row');
-    if (row && !row.contains(e.relatedTarget)) row.classList.remove('drag-over-top');
-  });
-  list.addEventListener('drop', (e) => {
-    const row = e.target.closest('.layer-row');
-    clearDropMarks();
-    if (!row || state.dragReorderId == null) return;
-    e.preventDefault();
-    const fromIdx = state.layers.findIndex((l) => l.id === state.dragReorderId);
-    const toIdx = state.layers.findIndex((l) => l.id === Number(row.dataset.id));
-    state.dragReorderId = null;
-    if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
-    checkpoint('Reorder layers');
-    const [moved] = state.layers.splice(fromIdx, 1);
-    state.layers.splice(toIdx, 0, moved);
-    refreshLayersUI();
-    scheduleSave();
-  });
-  list.addEventListener('dragend', () => {
-    state.dragReorderId = null;
-    clearDropMarks();
-  });
-
   // Canvas size controls
   els.boardPreset.addEventListener('change', () => {
     const v = els.boardPreset.value;
@@ -544,8 +540,17 @@ export async function exportBoardPng() {
     g.fillStyle = state.boardBg;
     g.fillRect(0, 0, out.width, out.height);
   }
-  drawLayers(g, getParams(), 1);
   try {
+    const params = getParams();
+    const m = Math.ceil(shadowReach(state.boardW, state.boardH));
+    g.translate(-m, -m);
+    paintLayers(g, state.layers, {
+      frame: { w: out.width + m * 2, h: out.height + m * 2, scale: 1, tx: m, ty: m, quality: 'high' },
+      boardW: state.boardW,
+      boardH: state.boardH,
+      shadow: params.shadowStrength,
+      depth: params.depthStrength
+    });
     const blob = await canvasToBlob(out);
     const result = await saveOrShareBlob(blob, `scrap-collage-${timestampForFile()}.png`);
     if (result !== 'cancelled') showToast('PNG exported with transparency', 'success');

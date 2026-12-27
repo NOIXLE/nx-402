@@ -1,7 +1,7 @@
 // Undo / redo (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z).
 //
 // Snapshot based: each step stores the document as it was before a change:
-// open photos, cutout history, layers, canvas background and size.
+// open photos, cutout history, layers, groups, canvas background and size.
 // Snapshots are cheap because images are referenced by asset id; the Blobs
 // themselves are shared and kept alive while any step still needs them
 // (see session.js → referencedAssetIds()).
@@ -15,7 +15,7 @@
 //                              wrap continuous changes (drags, sliders);
 //                              a step is only recorded if something changed
 import { els } from './dom.js';
-import { state, isInteracting } from './state.js';
+import { state, isInteracting, serializeLayer } from './state.js';
 import { getAsset } from './assets.js';
 import { scheduleSave } from './session.js';
 import { showToast, setStatus } from './ui.js';
@@ -38,10 +38,8 @@ function capture() {
     activeSourceId: state.activeSourceId,
     history: state.history.map(({ id, assetId, rawPoints, seed, sourceId }) => ({ id, assetId, rawPoints, seed, sourceId })),
     selectedId: state.selectedId,
-    layers: state.layers.map((l) => ({
-      id: l.id, name: l.name, assetId: l.assetId, x: l.x, y: l.y, w: l.w, h: l.h,
-      scale: l.scale, rotation: l.rotation, opacity: l.opacity, locked: l.locked, isReference: l.isReference
-    })),
+    layers: state.layers.map(serializeLayer),
+    groups: state.groups.map(({ id, name }) => ({ id, name })),
     selectedLayerIds: [...state.selectedLayerIds],
     selectedLayerId: state.selectedLayerId,
     boardBg: state.boardBg,
@@ -53,7 +51,7 @@ function capture() {
 /** Compares document content only (selection and lasso points excluded). */
 function signature(s) {
   return JSON.stringify([
-    s.sources, s.history.map((x) => [x.id, x.assetId, x.seed]), s.layers, s.boardBg, s.boardW, s.boardH
+    s.sources, s.history.map((x) => [x.id, x.assetId, x.seed]), s.layers, s.groups, s.boardBg, s.boardW, s.boardH
   ]);
 }
 
@@ -104,6 +102,9 @@ function applySnapshot(snap) {
     const reuse = prev && prev.assetId === l.assetId;
     return [{ ...l, img: a.img, url: a.url, alphaData: reuse ? prev.alphaData : null, outline: reuse ? prev.outline : null }];
   });
+  // Collapsing a group is a view preference, not an undo step: keep it as it is now
+  const collapsed = new Set(state.groups.filter((g) => g.collapsed).map((g) => g.id));
+  state.groups = snap.groups.map((g) => ({ ...g, collapsed: collapsed.has(g.id) }));
   const layerIds = new Set(state.layers.map((l) => l.id));
   state.selectedLayerIds = snap.selectedLayerIds.filter((id) => layerIds.has(id));
   state.selectedLayerId = layerIds.has(snap.selectedLayerId) ? snap.selectedLayerId : (state.selectedLayerIds.at(-1) ?? null);

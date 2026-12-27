@@ -241,7 +241,17 @@ input[type="range"]::-moz-range-thumb {
 }
 .layer-row:hover { border-color: var(--border-strong); }
 .layer-row.selected { border-color: var(--accent); background: var(--accent-soft); }
-.layer-row.drag-over-top { border-top: 2px solid var(--accent); }
+.layer-row.in-group { margin-left: 16px; }
+.layer-row.drop-above { box-shadow: 0 -3px 0 -1px var(--accent); }
+.layer-row.drop-below { box-shadow: 0 3px 0 -1px var(--accent); }
+.layer-row.drop-into { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.group-icon { color: var(--accent); display: flex; align-items: center; }
+.group-icon .material-symbols-outlined { font-size: 18px; }
+.layer-rename {
+  width: 100%; min-width: 0; padding: 1px 4px; border-radius: 4px;
+  border: 1px solid var(--accent-border); outline: none;
+  background: var(--card-bg); color: var(--text-primary); font-size: 11.5px; font-weight: 500;
+}
 .layer-drag { color: var(--text-muted); cursor: grab; display: flex; align-items: center; }
 .layer-drag .material-symbols-outlined { font-size: 15px; }
 .layer-thumb {

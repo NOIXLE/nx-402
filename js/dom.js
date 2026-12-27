@@ -10,10 +10,11 @@ const IDS = [
   'btnZoomOut', 'btnZoomIn', 'btnFit', 'zoomReadout', 'btnTheme', 'themeIcon', 'btnToggleSidebar',
   'toolLasso', 'toolPan', 'btnUndo', 'btnRedo', 'btnClearCanvas',
   'btnViewRotLeft', 'btnViewRotReset', 'btnViewRotRight', 'statusText', 'statusDot',
-  'sliderRoughness', 'sliderBorder', 'sliderFibers', 'sliderNoise', 'sliderShadow', 'chkAutoCopy',
-  'valRoughness', 'valBorder', 'valFibers', 'valNoise', 'valShadow',
+  'sliderRoughness', 'sliderBorder', 'sliderFibers', 'sliderNoise', 'sliderShadow', 'sliderDepth', 'chkAutoCopy',
+  'valRoughness', 'valBorder', 'valFibers', 'valNoise', 'valShadow', 'valDepth',
   'bgSwatches', 'boardPreset', 'boardWidth', 'boardHeight', 'btnSwapBoard',
   'sliderLayerOpacity', 'valLayerOpacity', 'btnLayerLock', 'btnLayerDelete',
+  'btnLayerDuplicate', 'btnGroup', 'btnUngroup',
   'layersCount', 'layersList',
   'btnReroll', 'btnClearHistory', 'historyCount', 'historyGrid', 'toastStack'
 ];

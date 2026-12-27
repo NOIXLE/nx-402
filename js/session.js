@@ -3,11 +3,12 @@
 //  - flushSave(): immediate save (page hidden/closed, or before an update)
 //  - Saves are chained, so they are never written out of order
 //  - Nothing is saved until the restore finishes (the previous session is never clobbered)
-import { state, BOARD_DEFAULT, BOARD_LIMITS } from './state.js';
+import { state, serializeLayer, BOARD_DEFAULT, BOARD_LIMITS } from './state.js';
 import { clamp } from './utils.js';
 import * as storage from './storage.js';
 import { registerBlob, restoreAsset, getAsset, liveAssetIds, pruneAssets, clearAssets, reportStorageError } from './assets.js';
 import { undoAssetIds } from './undo.js';
+import { normalizeGroups } from './layers.js';
 
 const SCHEMA_VERSION = 3;
 const SAVE_DELAY_MS = 400;
@@ -20,12 +21,13 @@ let resolveRestored;
 const restoredPromise = new Promise((resolve) => { resolveRestored = resolve; });
 export const whenRestored = () => restoredPromise;
 
-/** Every asset still needed: by the document itself or by an undo/redo step. */
+/** Every asset still needed: by the document, an undo/redo step or the copied layers. */
 export function referencedAssetIds() {
   const ids = undoAssetIds();
   for (const s of state.sources) ids.add(s.assetId);
   for (const x of state.history) ids.add(x.assetId);
   for (const l of state.layers) ids.add(l.assetId);
+  for (const l of state.clipboard?.layers || []) ids.add(l.assetId);
   return ids;
 }
 
@@ -38,13 +40,10 @@ function snapshot() {
     history: state.history.map(({ id, assetId, rawPoints, seed, sourceId }) => ({ id, assetId, rawPoints, seed, sourceId })),
     nextId: state.nextId,
     selectedId: state.selectedId,
-    layers: state.layers.map((l) => ({
-      id: l.id, name: l.name, assetId: l.assetId,
-      x: l.x, y: l.y, w: l.w, h: l.h,
-      scale: l.scale, rotation: l.rotation,
-      opacity: l.opacity, locked: l.locked, isReference: l.isReference
-    })),
+    layers: state.layers.map(serializeLayer),
     nextLayerId: state.nextLayerId,
+    groups: state.groups.map(({ id, name, collapsed }) => ({ id, name, collapsed })),
+    nextGroupId: state.nextGroupId,
     selectedLayerId: state.selectedLayerId,
     boardBg: state.boardBg,
     boardW: state.boardW,
@@ -184,6 +183,9 @@ export async function restoreSession() {
       return a ? [{ ...l, img: a.img, url: a.url, alphaData: null, outline: null }] : [];
     });
     state.nextLayerId = Math.max(meta.nextLayerId || 1, maxId(state.layers) + 1);
+    state.groups = (meta.groups || []).map((g) => ({ id: g.id, name: g.name || 'Group', collapsed: !!g.collapsed }));
+    state.nextGroupId = Math.max(meta.nextGroupId || 1, maxId(state.groups) + 1);
+    normalizeGroups();
     state.selectedLayerId = state.layers.some((l) => l.id === meta.selectedLayerId) ? meta.selectedLayerId : null;
     state.selectedLayerIds = state.selectedLayerId ? [state.selectedLayerId] : [];
 
