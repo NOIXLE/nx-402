@@ -9,6 +9,8 @@
   overflow: hidden;
   background-color: var(--bg-base);
 }
+/* Dragging with a pen or a finger scrolls through js/art/pen-ui.js */
+.app-viewport, .app-viewport * { touch-action: none; }
 
 #halftoneBg {
   position: absolute;

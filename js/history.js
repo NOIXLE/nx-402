@@ -9,6 +9,8 @@ import { checkpoint } from './undo.js';
 import { addLayerFromAsset } from './board.js';
 import { setMode } from './modes.js';
 import { commitCutout } from './tear-mode.js';
+import { screenToBoard } from './viewport.js';
+import { follow } from './art/pen-ui.js';
 
 const EMPTY_TEXT = 'Your cutouts are saved automatically. Drag them onto the canvas or click to copy.';
 
@@ -33,7 +35,6 @@ export function renderHistory() {
     const asset = getAsset(item.assetId);
     return h('div', {
       class: 'scrap-card' + (item.id === state.selectedId ? ' selected' : ''),
-      draggable: true,
       tabindex: '0',
       title: 'Drag onto the canvas or click to copy',
       dataset: { id: item.id }
@@ -127,10 +128,27 @@ export function initHistory() {
     card.click();
   });
 
-  grid.addEventListener('dragstart', (e) => {
+  // Drag a cutout onto the canvas. With a pen, hold for a moment when the list can scroll
+  grid.addEventListener('pointerdown', (e) => {
     const card = e.target.closest('.scrap-card');
-    if (!card) return;
-    e.dataTransfer.setData('application/x-scrap-id', card.dataset.id);
-    e.dataTransfer.effectAllowed = 'copy';
+    if (!card || e.button !== 0 || e.target.closest('button')) return;
+    let ghost = null;
+    follow(e, {
+      wait: [grid, grid.parentElement].some((n) => n.scrollHeight > n.clientHeight + 2 || n.scrollWidth > n.clientWidth + 2),
+      lifted: card,
+      begin() {
+        ghost = h('img', { class: 'scrap-ghost', src: card.querySelector('img').src, alt: '' });
+        document.body.append(ghost);
+        return true;
+      },
+      move(ev) { ghost.style.transform = `translate(${ev.clientX}px, ${ev.clientY}px) translate(-50%, -50%)`; },
+      end(ev, ok) {
+        ghost.remove();
+        const item = ok && document.elementFromPoint(ev.clientX, ev.clientY) === els.mainCanvas && state.history.find((x) => x.id === Number(card.dataset.id));
+        if (!item) return;
+        const r = els.mainCanvas.getBoundingClientRect();
+        addHistoryItemToBoard(item, state.mode === 'canvas' ? screenToBoard(ev.clientX - r.left, ev.clientY - r.top) : null);
+      }
+    });
   });
 }

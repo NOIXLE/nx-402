@@ -23,6 +23,7 @@
   transition: all 0.16s var(--ease-out);
 }
 .mode-btn:hover { color: var(--text-primary); }
+a.mode-btn { text-decoration: none; }
 .mode-btn.active {
   background: var(--accent-soft);
   border-color: var(--accent-border);
@@ -252,6 +253,11 @@ input[type="range"]::-moz-range-thumb {
   border: 1px solid var(--accent-border); outline: none;
   background: var(--card-bg); color: var(--text-primary); font-size: 11.5px; font-weight: 500;
 }
+/* Dragging: rows of a list, cutouts */
+.drag-ghost { position: fixed; z-index: 80; left: 0; top: 0; max-width: 220px; padding: 5px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 7px; background: var(--accent); color: #fff; font-size: 12px; pointer-events: none; }
+.scrap-ghost { position: fixed; z-index: 80; left: 0; top: 0; max-width: 130px; max-height: 130px; opacity: 0.85; pointer-events: none; }
+.dragged { opacity: 0.45; }
+.lifted { outline: 2px solid var(--accent); outline-offset: -2px; }
 .layer-drag { color: var(--text-muted); cursor: grab; display: flex; align-items: center; }
 .layer-drag .material-symbols-outlined { font-size: 15px; }
 .layer-thumb {

@@ -26,7 +26,7 @@ const walk = (dir) => readdirSync(dir).flatMap((name) => {
   const full = join(dir, name);
   return statSync(full).isDirectory() ? walk(full) : [relative(root, full).split(sep).join('/')];
 });
-const required = ['index.html', 'manifest.webmanifest', ...['css', 'js', 'icons'].flatMap((d) => walk(join(root, d)))];
+const required = ['index.html', 'art.html', 'manifest.webmanifest', ...['css', 'js', 'icons'].flatMap((d) => walk(join(root, d)))];
 for (const file of required) {
   if (!listed.includes(file)) errors.push(`Missing from PRECACHE: ${file}`);
 }

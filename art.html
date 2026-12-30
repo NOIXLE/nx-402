@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Paint</title>
+  <meta name="description" content="Paint with pressure-sensitive brushes, layers and blend modes. Works offline." />
+  <meta name="theme-color" content="#0e0e10" />
+  <meta name="color-scheme" content="dark light" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <script src="js/theme-boot.js"></script>
+
+  <!-- When you use a new icon, add it to icon_names (keep alphabetical order). -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,400,0,0&icon_names=add,approval,bookmark,brush,check,chevron_right,close,colorize,content_copy,content_cut,contrast,conversion_path,create_new_folder,crop,dark_mode,dashboard,delete,download,edit_off,expand_more,file_open,fit_screen,flip,folder,format_color_fill,gradient,healing,history,horizontal_rule,image,ink_eraser,ink_pen,ink_selection,keyboard,lasso_select,light_mode,line_curve,lock,lock_open,merge,near_me,note_add,open_with,pan_tool,polyline,redo,remove,rotate_left,rotate_right,search,select,shapes,straighten,stylus_note,swap_horiz,texture,title,transform,tune,undo,vertical_align_bottom,visibility,visibility_off,wand_stars,zoom_in&display=block" />
+
+  <link rel="stylesheet" href="css/theme.css" />
+  <link rel="stylesheet" href="css/layout.css" />
+  <link rel="stylesheet" href="css/components.css" />
+  <link rel="stylesheet" href="css/art.css" />
+  <script type="module" src="js/art/main.js"></script>
+</head>
+<body>
+  <div class="app-viewport art" id="app">
+    <canvas id="paper" aria-label="Painting"></canvas>
+    <canvas id="over" aria-hidden="true"></canvas>
+    <svg class="brush-ring" id="ring" width="1" height="1" aria-hidden="true"><circle id="ringFar" /><g id="ringTip"><path class="dark" /><path /></g></svg>
+
+    <div class="hud" id="hud" aria-hidden="true" hidden></div>
+
+    <header class="art-bar halftone-panel">
+      <nav class="menus" id="menus" aria-label="Menus"></nav>
+      <div class="divider-v"></div>
+      <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="undo" id="undo" type="button" title="Undo" aria-label="Undo"><span class="material-symbols-outlined icon-sm">undo</span></button>
+      <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="redo" id="redo" type="button" title="Redo" aria-label="Redo"><span class="material-symbols-outlined icon-sm">redo</span></button>
+      <div class="divider-v"></div>
+      <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="transform"  type="button" title="Transform" aria-label="Transform"><span class="material-symbols-outlined icon-sm">transform</span></button>
+      <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="symmetry" id="symBtn" aria-pressed="false" type="button" title="Symmetry" aria-label="Symmetry"><span class="material-symbols-outlined icon-sm">flip</span></button>
+      <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="ruler" id="rulerBtn" aria-pressed="false" type="button" title="Rulers and perspective" aria-label="Rulers and perspective"><span class="material-symbols-outlined icon-sm">straighten</span></button>
+      <div class="divider-v"></div>
+      <div class="bar-slider"><div id="stabilizer"></div></div>
+      <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="straight" id="straightBtn" aria-pressed="false" type="button" title="Straight lines" aria-label="Straight lines"><span class="material-symbols-outlined icon-sm">horizontal_rule</span></button>
+      <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="history" type="button" title="History" aria-label="History"><span class="material-symbols-outlined icon-sm">history</span></button>
+      <div class="bar-space"></div>
+      <span class="art-status" id="status" aria-live="polite"></span>
+      <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="palette"  type="button" title="Find a command" aria-label="Find a command"><span class="material-symbols-outlined icon-sm">search</span></button>
+      <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="shortcuts"  type="button" title="Keyboard shortcuts" aria-label="Keyboard shortcuts"><span class="material-symbols-outlined icon-sm">keyboard</span></button>
+      <button class="btn btn-ghost btn-icon btn-icon-xs" id="theme" type="button" title="Toggle dark / light mode" aria-label="Toggle theme"><span class="material-symbols-outlined icon-sm" id="themeIcon">light_mode</span></button>
+    </header>
+    <div class="tab-strip" id="tabs" role="tablist" aria-label="Open paintings"></div>
+    <div class="mode-bar halftone-panel" id="modeBar" hidden></div>
+    <div class="art-menu halftone-panel" id="menu" role="menu" hidden></div>
+    <div class="float-panel halftone-panel" id="panel" role="dialog" aria-labelledby="panelTitle" hidden>
+      <header id="panelHead"><b id="panelTitle"></b><button type="button" id="panelClose" title="Close (Esc)" aria-label="Close"><span class="material-symbols-outlined icon-sm">close</span></button></header>
+      <div id="panelBody"></div>
+      <footer id="panelButtons"></footer>
+    </div>
+
+    <div class="dock art-left" id="left" role="region" aria-label="Panels on the left"></div>
+    <div class="dock art-right" id="right" role="region" aria-label="Panels on the right"></div>
+
+    <!-- Panels: dock.js puts each one in its column -->
+    <div id="cards" hidden>
+      <section class="card" data-card="color" data-title="Color"><div class="card-body">
+        <div class="picker" id="picker"></div>
+        <div class="colors">
+          <button class="chip" id="fg" type="button" title="Painting color" aria-label="Painting color"></button>
+          <button class="chip" id="bg" type="button" title="Second color" aria-label="Second color"></button>
+          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="swapColors" type="button" title="Swap colors" aria-label="Swap colors"><span class="material-symbols-outlined icon-sm">swap_horiz</span></button>
+          <button class="chip checker" id="clear" type="button" data-cmd="transparent" title="Paint with transparency" aria-label="Paint with transparency" aria-pressed="false"></button>
+        </div>
+        <div class="recent-row"><div class="recent" id="recent" aria-label="Recent colors"></div><label class="hex"><span>#</span><input id="hexIn" maxlength="7" spellcheck="false" aria-label="Color code" /></label></div>
+      </div></section>
+      <section class="card" data-card="tools" data-title="Tools"><div class="card-body scrolls">
+        <div class="mini-tools" id="canvasTools" role="radiogroup" aria-label="Canvas tools"></div>
+        <div class="tool-grid" id="tools" role="radiogroup" aria-label="Tools"></div>
+        <div class="tool-actions" id="toolActions">
+          <button class="btn btn-ghost btn-xs" id="toolCopy" type="button" title="Make your own tool from this one">New</button>
+          <button class="btn btn-ghost btn-xs" id="toolRename" type="button" title="Rename your tool">Rename</button>
+          <button class="btn btn-ghost btn-xs" id="toolReset" type="button" title="Back to the original settings">Reset</button>
+          <button class="btn btn-danger-ghost btn-xs" id="toolDelete" type="button" title="Delete your tool">Delete</button>
+        </div>
+      </div></section>
+      <section class="card" data-card="brush" data-title="Brush"><div class="card-body">
+        <canvas class="stroke-preview" id="preview" aria-label="Preview of the stroke"></canvas>
+        <div class="size-box" id="sizeBox"><div class="size-strip" id="sizes" role="group" aria-label="Brush sizes"></div><button type="button" id="sizesMore" title="Show all sizes" aria-label="Show all sizes"><span class="material-symbols-outlined icon-sm">expand_more</span></button></div>
+        <div class="brush-params" id="params"></div>
+      </div></section>
+      <section class="card" data-card="navigator" data-title="Navigator"><div class="card-body">
+        <canvas class="navigator" id="nav" aria-label="Navigator"></canvas>
+        <div class="nav-row">
+          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="zoomOut" type="button" title="Zoom out" aria-label="Zoom out"><span class="material-symbols-outlined icon-sm">remove</span></button>
+          <span class="zoom-pill" id="zoom">100%</span>
+          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="zoomIn" type="button" title="Zoom in" aria-label="Zoom in"><span class="material-symbols-outlined icon-sm">add</span></button>
+          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="fit" type="button" title="Fit to window" aria-label="Fit to window"><span class="material-symbols-outlined icon-sm">fit_screen</span></button>
+          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="rotateCcw" type="button" title="Rotate view" aria-label="Rotate view left"><span class="material-symbols-outlined icon-sm">rotate_left</span></button>
+          <button class="rot-pill" id="angle" data-cmd="resetAngle" type="button" title="Reset angle">0°</button>
+          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="rotateCw" type="button" title="Rotate view" aria-label="Rotate view right"><span class="material-symbols-outlined icon-sm">rotate_right</span></button>
+          <button class="btn btn-ghost btn-icon btn-icon-xs" id="flip" data-cmd="flipView" type="button" title="Mirror view" aria-label="Mirror view" aria-pressed="false"><span class="material-symbols-outlined icon-sm">flip</span></button>
+        </div>
+      </div></section>
+      <section class="card" data-card="layers" data-title="Layers"><div class="card-body">
+        <label class="param wide"><span>Mode</span><select class="field-select" id="mode"></select></label>
+        <div id="opacity"></div>
+        <label class="check"><input type="checkbox" id="lockAlpha" /> Preserve opacity</label>
+        <label class="check"><input type="checkbox" id="clip" /> Clipping group</label>
+        <div class="lock-row"><span>Lock</span>
+          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="lockPaint" type="button" title="Lock painting" aria-label="Lock painting" aria-pressed="false"><span class="material-symbols-outlined icon-sm">edit_off</span></button>
+          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="lockMove" type="button" title="Lock moving" aria-label="Lock moving" aria-pressed="false"><span class="material-symbols-outlined icon-sm">open_with</span></button>
+          <span class="gap">Reference</span>
+          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="setSource" type="button" title="Use as reference layer for the bucket and the magic wand" aria-label="Use as reference layer" aria-pressed="false"><span class="material-symbols-outlined icon-sm">bookmark</span></button>
+        </div>
+        <label class="check" id="collageRow" title="With the Arrange tool, the piece you grab comes to the front" hidden><input type="checkbox" id="isCollage" /> Collage folder</label>
+        <div class="layer-tools">
+          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="addLayer"  type="button" title="New layer" aria-label="New layer"><span class="material-symbols-outlined icon-sm">add</span></button>
+          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="addFolder"  type="button" title="New folder" aria-label="New folder"><span class="material-symbols-outlined icon-sm">create_new_folder</span></button>
+          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="addMask"  type="button" title="Add mask" aria-label="Add mask"><span class="material-symbols-outlined icon-sm">texture</span></button>
+          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="addAdjust"  type="button" title="New adjustment layer" aria-label="New adjustment layer"><span class="material-symbols-outlined icon-sm">contrast</span></button>
+          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="effects"  type="button" title="Layer effects" aria-label="Layer effects"><span class="material-symbols-outlined icon-sm">tune</span></button>
+          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="duplicateLayer"  type="button" title="Copy layer" aria-label="Copy layer"><span class="material-symbols-outlined icon-sm">content_copy</span></button>
+          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="transferDown"  type="button" title="Transfer painting down" aria-label="Transfer painting down"><span class="material-symbols-outlined icon-sm">vertical_align_bottom</span></button>
+          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="mergeDown"  type="button" title="Merge down" aria-label="Merge down"><span class="material-symbols-outlined icon-sm">merge</span></button>
+          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="clearLayer"  type="button" title="Clear this layer" aria-label="Clear this layer"><span class="material-symbols-outlined icon-sm">ink_eraser</span></button>
+          <button class="btn btn-danger-ghost btn-icon btn-icon-xs" data-cmd="removeLayer"  type="button" title="Delete layer" aria-label="Delete layer"><span class="material-symbols-outlined icon-sm">delete</span></button>
+        </div>
+        <div class="layer-list" id="layers" role="listbox" aria-label="Layers"></div>
+      </div></section>
+    </div>
+
+    <input type="file" id="assetFile" accept="image/*" multiple hidden />
+    <input type="file" id="file" accept="image/*,.psd" multiple hidden />
+    <input type="file" id="layerFile" accept="image/*" multiple hidden />
+
+    <dialog class="art-dialog" id="newDialog">
+      <form method="dialog">
+        <h2>New canvas</h2>
+        <label class="stack">Name <input id="newName" maxlength="40" placeholder="Untitled" /></label>
+        <label class="stack">Start as <select class="field-select" id="newKind"><option value="paint">Painting</option><option value="collage">Collage: paper and a collage folder</option></select></label>
+        <label class="stack">Size <select class="field-select" id="newPreset"><option value="1800x1800">Square · 1800 × 1800</option><option value="1920x1080">Widescreen · 1920 × 1080</option><option value="1080x1350">Portrait 4:5 · 1080 × 1350</option><option value="1080x1920">Story · 1080 × 1920</option><option value="2480x3508">A4, 300 dpi · 2480 × 3508</option><option value="2550x3300">US Letter, 300 dpi · 2550 × 3300</option><option value="">Custom</option></select></label>
+        <div class="size-row">
+          <label class="num-field"><span>W</span><input type="number" id="newW" min="0" step="any" value="1800" required /></label>
+          <label class="num-field"><span>H</span><input type="number" id="newH" min="0" step="any" value="1800" required /></label>
+          <select class="field-select" id="newUnit" aria-label="Unit"><option>px</option><option>mm</option><option>cm</option><option>in</option></select>
+        </div>
+        <div class="size-row" id="newDpiRow" hidden><label class="num-field"><span>Dots per inch</span><input type="number" id="newDpi" min="36" max="1200" value="300" /></label></div>
+        <p id="newInfo" class="dialog-note" aria-live="polite"></p>
+        <div class="size-row"><button class="btn btn-xs" type="button" id="newKeep">Keep this size in the list</button><button class="btn btn-ghost btn-xs" type="button" id="newForget" hidden>Remove from the list</button></div>
+        <div class="dialog-actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn btn-primary" value="ok">Create</button></div>
+      </form>
+    </dialog>
+    <dialog class="art-dialog" id="askDialog" aria-labelledby="askTitle">
+      <form method="dialog"><h2 id="askTitle"></h2><p id="askText"></p><div class="dialog-actions"><button class="btn" value="cancel">Cancel</button><button class="btn btn-primary" value="ok" id="askYes"></button></div></form>
+    </dialog>
+    <dialog class="art-dialog keys-dialog" id="keysDialog" aria-label="Keyboard shortcuts">
+      <form method="dialog"><h2>Keyboard shortcuts</h2><button class="btn btn-ghost btn-icon btn-icon-xs" value="cancel" aria-label="Close" title="Close"><span class="material-symbols-outlined icon-sm">close</span></button></form>
+      <div class="keys-top"><input id="keysSearch" type="search" placeholder="Search by name or key" aria-label="Search shortcuts" /><button class="btn btn-xs" type="button" id="keysReset">Reset all</button></div>
+      <p class="dialog-note" id="keysNote" aria-live="polite"></p>
+      <div class="keys-list" id="keysList"></div>
+    </dialog>
+    <dialog class="art-dialog palette-dialog" id="paletteDialog" aria-label="Find a command"><input id="paletteInput" placeholder="What do you want to do?" aria-label="Find a command" autocomplete="off" /><div id="paletteList"></div></dialog>
+    <div class="toast-stack" id="toastStack" role="status" aria-live="polite"></div>
+  </div>
+</body>
+</html>

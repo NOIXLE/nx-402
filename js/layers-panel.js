@@ -5,6 +5,7 @@ import { updateSliderFill } from './ui.js';
 import { scheduleSave } from './session.js';
 import { checkpoint, beginGesture, endGesture } from './undo.js';
 import { findGroup, groupMembers, getSelectedLayers, stepLayer, stepGroup, dropLayers } from './layers.js';
+import { sortable } from './art/pen-ui.js';
 import { refreshLayersUI, selectLayers, selectLayersUI, setLocked } from './board.js';
 
 const EMPTY_TEXT = 'Drag cutouts from the history onto the canvas, or add a reference image.';
@@ -52,7 +53,6 @@ function rowActions(what, locked) {
 function layerRow(layer) {
   return h('div', {
     class: 'layer-row' + (state.selectedLayerIds.includes(layer.id) ? ' selected' : '') + (layer.groupId != null ? ' in-group' : ''),
-    draggable: true,
     dataset: { id: layer.id }
   },
   h('span', { class: 'layer-drag', title: 'Drag to reorder' }, icon('drag_indicator')),
@@ -67,7 +67,7 @@ function layerRow(layer) {
 function groupRow(group, members) {
   const selected = members.every((l) => state.selectedLayerIds.includes(l.id));
   const label = group.collapsed ? 'Expand group' : 'Collapse group';
-  return h('div', { class: `layer-row group-row${selected ? ' selected' : ''}`, draggable: true, dataset: { group: group.id } },
+  return h('div', { class: `layer-row group-row${selected ? ' selected' : ''}`, dataset: { group: group.id } },
     h('button', {
       type: 'button', class: 'layer-btn', dataset: { act: 'toggle' }, title: label, 'aria-label': label, 'aria-expanded': String(!group.collapsed)
     }, icon(group.collapsed ? 'chevron_right' : 'expand_more')),
@@ -118,7 +118,6 @@ function startRename(row) {
   if (!item || !label) return;
   const input = h('input', { type: 'text', class: 'layer-rename', maxlength: '80', 'aria-label': 'Name' });
   input.value = item.name;
-  row.draggable = false; // so the text can be selected with the mouse
   label.replaceWith(input);
   input.focus();
   input.select();
@@ -198,7 +197,7 @@ export function initLayersPanel() {
   });
 
   // Reorder by dragging rows: the line shows where they will land
-  let drag = null;
+  let below = false;
   const clearMarks = () => list.querySelectorAll('.drop-above, .drop-below, .drop-into')
     .forEach((r) => r.classList.remove('drop-above', 'drop-below', 'drop-into'));
   const isBelow = (e, row) => {
@@ -206,45 +205,27 @@ export function initLayersPanel() {
     return e.clientY > r.top + r.height / 2;
   };
 
-  list.addEventListener('dragstart', (e) => {
-    const row = e.target.closest?.('.layer-row');
-    if (!row) return;
-    drag = rowTarget(row);
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('application/x-layer-id', row.dataset.id ?? row.dataset.group); // Firefox needs data to start the drag
-  });
-  list.addEventListener('dragover', (e) => {
-    const row = e.target.closest('.layer-row');
-    if (!row || !drag) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    const into = row.dataset.group != null && drag.groupId == null;
-    const mark = !isBelow(e, row) ? 'drop-above' : into ? 'drop-into' : 'drop-below';
-    if (!row.classList.contains(mark)) {
-      clearMarks();
-      row.classList.add(mark);
+  let from = null;
+  sortable(list, {
+    item: '.layer-row',
+    grip: '.layer-drag, .layer-thumb, .group-icon', // with a pen, the rest of the row scrolls the list
+    name: (row) => row.querySelector('.layer-name')?.textContent || '',
+    start(row) { if (row.querySelector('.layer-rename')) return false; from = rowTarget(row); return true; },
+    clear: clearMarks,
+    over(row, e) {
+      below = isBelow(e, row);
+      const into = row.dataset.group != null && from.groupId == null;
+      row.classList.add(!below ? 'drop-above' : into ? 'drop-into' : 'drop-below');
+    },
+    drop(_, row) {
+      if (!row) return;
+      const target = rowTarget(row);
+      if (target.layerId != null && target.layerId === from.layerId) return;
+      beginGesture(); // records nothing if the order ends up the same
+      dropLayers(from, target, below);
+      endGesture('Reorder layers');
+      refreshLayersUI();
+      scheduleSave();
     }
-  });
-  list.addEventListener('dragleave', (e) => {
-    if (!list.contains(e.relatedTarget)) clearMarks();
-  });
-  list.addEventListener('drop', (e) => {
-    const row = e.target.closest('.layer-row');
-    clearMarks();
-    if (!row || !drag) return;
-    e.preventDefault();
-    const from = drag;
-    drag = null;
-    const target = rowTarget(row);
-    if (target.layerId != null && target.layerId === from.layerId) return;
-    beginGesture(); // records nothing if the order ends up the same
-    dropLayers(from, target, isBelow(e, row));
-    endGesture('Reorder layers');
-    refreshLayersUI();
-    scheduleSave();
-  });
-  list.addEventListener('dragend', () => {
-    drag = null;
-    clearMarks();
   });
 }

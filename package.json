@@ -1,12 +1,13 @@
 {
   "name": "scrap-studio",
-  "version": "2.2.0",
+  "version": "2.10.0",
   "private": true,
   "description": "Paper-tear cutout & collage studio. Installable, offline-first PWA with no build step.",
   "type": "module",
   "scripts": {
     "start": "npx --yes serve -l 8080 .",
     "verify": "node tools/verify-precache.mjs",
+    "test": "node tools/test-art.mjs",
     "icons": "node tools/generate-icons.mjs"
   }
 }

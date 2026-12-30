@@ -2,10 +2,10 @@
   "id": "./",
   "name": "Scrap Studio — Paper Cutout Studio",
   "short_name": "Scrap Studio",
-  "description": "Cut photos into torn-paper scraps and build collages with real transparency. Works offline.",
+  "description": "Paint with pressure-sensitive brushes and layers, and build torn-paper collages. Works offline.",
   "lang": "en",
   "dir": "ltr",
-  "start_url": "./",
+  "start_url": "./art.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
@@ -20,12 +20,13 @@
   ],
   "file_handlers": [
     {
-      "action": "./",
+      "action": "./art.html",
       "accept": {
         "image/png": [".png"],
         "image/jpeg": [".jpg", ".jpeg"],
         "image/webp": [".webp"],
-        "image/gif": [".gif"]
+        "image/gif": [".gif"],
+        "image/vnd.adobe.photoshop": [".psd"]
       }
     }
   ],

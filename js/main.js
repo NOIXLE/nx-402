@@ -25,6 +25,8 @@ import { initInput } from './input.js';
 import { setMode, setTool, toggleTheme, toggleSidebar } from './modes.js';
 import { loadSampleFlower } from './sample.js';
 import { initPWA, setupLaunchQueue } from './pwa.js';
+import { initBridge } from './bridge.js';
+import './art/pen-ui.js'; // first tap after a stroke, and scrolling by dragging, with a pen
 
 function wireControls() {
   els.modeTearBtn.addEventListener('click', () => setMode('tear'));
@@ -172,8 +174,9 @@ async function init() {
   renderLayersList();
   syncSelectedLayerControls();
   syncBoardSizeControls();
-  updateUndoButtons();
   initPWA();
+  initBridge();
+  updateUndoButtons();
 
   const restored = await restoreSession();
   syncBoardSizeControls();

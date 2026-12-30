@@ -16,7 +16,6 @@ import {
   hitTestLayer, getSelectionHandle, deleteSelectedLayers, selectLayers, selectLayersUI, selectAllLayers, addReferenceFiles,
   duplicateSelected, groupSelected, ungroupSelected, copySelected, cutSelected, pasteClipboard
 } from './board.js';
-import { addHistoryItemToBoard } from './history.js';
 import { setTool } from './modes.js';
 
 const canvas = els.mainCanvas;
@@ -426,13 +425,13 @@ function initDragAndDrop() {
   const clear = () => { depth = 0; els.emptyStage.classList.remove('drag-over'); };
 
   vp.addEventListener('dragenter', (e) => {
-    if (!hasType(e, 'Files') && !hasType(e, 'application/x-scrap-id')) return;
+    if (!hasType(e, 'Files')) return;
     e.preventDefault();
     depth++;
-    if (state.mode === 'tear' && hasType(e, 'Files')) els.emptyStage.classList.add('drag-over');
+    if (state.mode === 'tear') els.emptyStage.classList.add('drag-over');
   });
   vp.addEventListener('dragover', (e) => {
-    if (!hasType(e, 'Files') && !hasType(e, 'application/x-scrap-id')) return;
+    if (!hasType(e, 'Files')) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
   });
@@ -441,19 +440,11 @@ function initDragAndDrop() {
     if (depth === 0) els.emptyStage.classList.remove('drag-over');
   });
   vp.addEventListener('drop', (e) => {
-    const scrapId = e.dataTransfer?.getData('application/x-scrap-id');
     const files = Array.from(e.dataTransfer?.files || []).filter(isImageFile);
     clear();
-    if (!scrapId && !files.length) return;
+    if (!files.length) return;
     e.preventDefault();
 
-    if (scrapId) {
-      const item = state.history.find((x) => String(x.id) === scrapId);
-      if (!item) return;
-      const pt = canvasPoint(e);
-      addHistoryItemToBoard(item, state.mode === 'canvas' ? screenToBoard(pt.x, pt.y) : null);
-      return;
-    }
     if (state.mode === 'canvas') addReferenceFiles(files);
     else addSourceFiles(files);
   });

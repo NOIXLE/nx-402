@@ -161,4 +161,5 @@ export function updateUndoButtons() {
   els.btnRedo.disabled = !r;
   els.btnUndo.title = u ? `Undo ${u.label} (Ctrl + Z)` : 'Undo (Ctrl + Z)';
   els.btnRedo.title = r ? `Redo ${r.label} (Ctrl + Y)` : 'Redo (Ctrl + Y)';
+  window.dispatchEvent(new CustomEvent('undo-state', { detail: { undo: !!u, redo: !!r } }));
 }

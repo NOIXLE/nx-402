@@ -11,7 +11,7 @@
  * When you add a file to the app, add it to PRECACHE.
  * `node tools/verify-precache.mjs` checks this (so does the deploy workflow).
  */
-const CACHE_VERSION = '2.2.0';
+const CACHE_VERSION = '2.10.0';
 const BUILD_ID = 'dev';
 const IS_DEV = BUILD_ID === 'dev';
 
@@ -22,10 +22,12 @@ const FONT_CACHE = `${PREFIX}fonts-v1`;
 const PRECACHE = [
   './',
   'index.html',
+  'art.html',
   'manifest.webmanifest',
   'css/theme.css',
   'css/layout.css',
   'css/components.css',
+  'css/art.css',
   'js/theme-boot.js',
   'js/main.js',
   'js/dom.js',
@@ -49,6 +51,46 @@ const PRECACHE = [
   'js/input.js',
   'js/sample.js',
   'js/pwa.js',
+  'js/bridge.js',
+  'js/art/main.js',
+  'js/art/app.js',
+  'js/art/timelapse.js',
+  'js/art/color.js',
+  'js/art/controls.js',
+  'js/art/brush-panel.js',
+  'js/art/tip.js',
+  'js/art/lines.js',
+  'js/art/linework.js',
+  'js/art/keys.js',
+  'js/art/tools.js',
+  'js/art/text.js',
+  'js/art/collage.js',
+  'js/art/panels.js',
+  'js/art/transform-mode.js',
+  'js/art/transform.js',
+  'js/art/selection.js',
+  'js/art/effects.js',
+  'js/art/filters.js',
+  'js/art/liquify.js',
+  'js/art/retouch.js',
+  'js/art/crop.js',
+  'js/art/side-windows.js',
+  'js/art/guides.js',
+  'js/art/psd.js',
+  'js/art/document.js',
+  'js/art/tiles.js',
+  'js/art/blend.js',
+  'js/art/brush.js',
+  'js/art/shapes.js',
+  'js/art/stamps.js',
+  'js/art/textures.js',
+  'js/art/view.js',
+  'js/art/pen-ui.js',
+  'js/art/dock.js',
+  'js/art/files.js',
+  'js/art/tablet.js',
+  'js/art/presets.js',
+  'js/art/store.js',
   'icons/icon.svg',
   'icons/icon-192.png',
   'icons/icon-512.png',
@@ -70,9 +112,8 @@ self.addEventListener('install', (event) => {
 
 /** Reads the Google Fonts <link>s from index.html and caches the CSS + latin .woff2 files. */
 async function precacheFonts(shellCache) {
-  const indexRes = await shellCache.match('index.html');
-  if (!indexRes) return;
-  const html = await indexRes.text();
+  const pages = await Promise.all(['index.html', 'art.html'].map((p) => shellCache.match(p)));
+  const html = (await Promise.all(pages.filter(Boolean).map((r) => r.text()))).join('\n');
   const cssUrls = [...html.matchAll(/href="(https:\/\/fonts\.googleapis\.com\/css2[^"]+)"/g)]
     .map((m) => m[1].replace(/&amp;/g, '&'));
   const fontCache = await caches.open(FONT_CACHE);

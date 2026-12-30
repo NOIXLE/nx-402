@@ -24,10 +24,13 @@ jobs:
       - name: Verify service worker precache list
         run: node tools/verify-precache.mjs
 
+      - name: Test the painting engine
+        run: node tools/test-art.mjs
+
       - name: Assemble site
         run: |
           mkdir -p _site
-          cp -r index.html manifest.webmanifest sw.js .nojekyll css js icons _site/
+          cp -r index.html art.html manifest.webmanifest sw.js .nojekyll css js icons _site/
 
           # Stamp the service worker with a unique build id so every deploy
           # creates a fresh cache and the app shows "New version available".
@@ -43,6 +46,22 @@ jobs:
         uses: actions/upload-pages-artifact@v4
         with:
           path: _site
+
+  # The whole Paint page in Chrome on Linux. A failure here is shown but does not stop the deploy.
+  browser-linux:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [basics, tools, panel, retouch, photo, extras, ui, speed]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Test the Paint page (${{ matrix.part }})
+        run: node tools/test-art-browser.mjs "" ${{ matrix.part }}
 
   deploy:
     needs: build
