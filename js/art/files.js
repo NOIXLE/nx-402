@@ -23,6 +23,16 @@ export async function pickFiles() {
 }
 /** Asks where to save. Null when cancelled. */
 export async function pickPlace(name) { try { return await window.showSaveFilePicker({ suggestedName: name, types: PSD, id: 'paint' }); } catch (err) { if (cancelled(err)) return null; throw err; } }
+/** Pictures that can be saved back in their own format. */
+const FORMATS = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
+export const formatOf = (name) => FORMATS[/\.([^.]+)$/.exec(name || '')?.[1].toLowerCase()] || null;
+/** Files dropped on the window: [{ file, handle }]. Has to be called during the event itself. */
+export function dropped(data) {
+  const items = [...(data.items || [])].filter((i) => i.kind === 'file'); if (!items.length) return Promise.resolve([...data.files].map((file) => ({ file, handle: null })));
+  return Promise.all(items.map((i) => { const file = i.getAsFile(); const asked = i.getAsFileSystemHandle?.(); return Promise.resolve(asked).catch(() => null).then((h) => ({ file, handle: h?.kind === 'file' ? h : null })); })).then((l) => l.filter((x) => x.file));
+}
+/** When the file was last changed, or null when it is no longer there. */
+export async function stampOf(handle) { try { return (await handle.getFile()).lastModified; } catch (err) { if (err?.name === 'NotFoundError') return null; throw err; } }
 export async function allowed(handle, mode) { return !handle.queryPermission || await handle.queryPermission({ mode }) === 'granted' || await handle.requestPermission({ mode }) === 'granted'; }
 /** The old file stays whole until the new one is completely written. */
 export async function write(handle, bytes) { const w = await handle.createWritable(); try { await w.write(bytes); await w.close(); } catch (err) { await w.abort?.().catch(() => {}); throw err; } }

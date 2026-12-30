@@ -38,13 +38,24 @@ export function distanceTo(alpha, w, h, invert = false) {
   return f;
 }
 
+let spare = new Float32Array(0); // kept between calls: making a big one is slow
+
 /** Three box passes ≈ Gaussian, in place. `ch` channels side by side. Columns are done a whole row at a
  * time: jumping down one column after another is several times slower. */
 export function softBlur(buf, w, h, radius, ch = 1) {
-  const r = Math.max(1, Math.round(radius / 1.7)); const k = 1 / (2 * r + 1); const W = w * ch; const line = new Float32Array(W); const from = new Float32Array(W * h); const sum = new Float64Array(W);
+  const r = Math.max(1, Math.round(radius / 1.7)); const k = 1 / (2 * r + 1); const W = w * ch; const line = new Float32Array(W); if (spare.length < W * h) spare = new Float32Array(W * h); const from = spare; const sum = new Float64Array(W); if (buf.length > W * h) buf = buf.subarray(0, W * h);
   for (let n = 0; n < 3; n++) {
     for (let y = 0; y < h; y++) {
       const o = y * W; for (let i = 0; i < W; i++) line[i] = buf[o + i];
+      if (ch === 4) { // the four channels together
+        let a = 0; let b = 0; let c = 0; let d = 0; for (let i = 0, e = Math.min(W, (r + 1) * 4); i < e; i += 4) { a += line[i]; b += line[i + 1]; c += line[i + 2]; d += line[i + 3]; }
+        const add = (r + 1) * 4; const sub = r * 4;
+        for (let i = 0; i < W; i += 4) {
+          buf[o + i] = a * k; buf[o + i + 1] = b * k; buf[o + i + 2] = c * k; buf[o + i + 3] = d * k;
+          const p = i + add; if (p < W) { a += line[p]; b += line[p + 1]; c += line[p + 2]; d += line[p + 3]; } if (i >= sub) { const q = i - sub; a -= line[q]; b -= line[q + 1]; c -= line[q + 2]; d -= line[q + 3]; }
+        }
+        continue;
+      }
       for (let c = 0; c < ch; c++) {
         let s = 0; for (let i = c, e = Math.min(W, (r + 1) * ch); i < e; i += ch) s += line[i];
         const add = (r + 1) * ch; const sub = r * ch;
@@ -53,9 +64,8 @@ export function softBlur(buf, w, h, radius, ch = 1) {
     }
     from.set(buf); sum.fill(0); for (let y = 0; y <= r && y < h; y++) { const o = y * W; for (let i = 0; i < W; i++) sum[i] += from[o + i]; }
     for (let y = 0; y < h; y++) {
-      const o = y * W; for (let i = 0; i < W; i++) buf[o + i] = sum[i] * k;
-      if (y + r + 1 < h) { const a = (y + r + 1) * W; for (let i = 0; i < W; i++) sum[i] += from[a + i]; }
-      if (y >= r) { const a = (y - r) * W; for (let i = 0; i < W; i++) sum[i] -= from[a + i]; }
+      const o = y * W; const a = (y + r + 1) * W; const b = (y - r) * W; const more = y + r + 1 < h; const less = y >= r;
+      if (more && less) for (let i = 0; i < W; i++) { const v = sum[i]; buf[o + i] = v * k; sum[i] = v + from[a + i] - from[b + i]; } else if (more) for (let i = 0; i < W; i++) { const v = sum[i]; buf[o + i] = v * k; sum[i] = v + from[a + i]; } else if (less) for (let i = 0; i < W; i++) { const v = sum[i]; buf[o + i] = v * k; sum[i] = v - from[b + i]; } else for (let i = 0; i < W; i++) buf[o + i] = sum[i] * k;
     }
   }
   return buf;

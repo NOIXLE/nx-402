@@ -55,5 +55,5 @@ export function tearPanel() {
 /** Pieces sent from the collage board (see js/bridge.js). */
 export function receiveBoard({ width, height, pieces }) {
   const list = pieces.map((p) => { const c = document.createElement('canvas'); c.width = p.bitmap.width; c.height = p.bitmap.height; c.getContext('2d').drawImage(p.bitmap, 0, 0); p.bitmap.close(); return { canvas: c, x: p.x, y: p.y, name: p.name }; });
-  app.openTab({ name: 'Collage', width, height, prepare: (doc) => { doc.fill([1, 1, 1]); addPieces(doc, list); doc.undoStack.length = 0; } });
+  app.openTab({ name: 'Collage', unsaved: true, width, height, prepare: (doc) => { doc.fill([1, 1, 1]); addPieces(doc, list); doc.undoStack.length = 0; } });
 }

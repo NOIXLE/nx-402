@@ -8,6 +8,7 @@
 import { TILE, tileKey, keyX, keyY } from './tiles.js';
 import { effectReach } from './effects.js';
 import { toCanvas } from './app.js';
+import { toBytes } from './document.js';
 
 /** Closest blend mode of the browser. Those without a match look slightly different until released. */
 const OPS = {
@@ -97,7 +98,7 @@ export class Live {
     const { doc } = this; const image = new ImageData(TILE, TILE); const { data } = image; const hit = [];
     for (const key of keys) {
       const buf = doc.take(); const has = doc.composeGroup(list, buf, key);
-      if (has) { hit.push(key); for (const a of adjusts) if (a.visible && a.opacity) doc.adjustTile(buf, a, key); for (let i = 0; i < buf.length; i += 4) { const a = buf[i + 3]; const k = a > 0 ? 255 / a : 0; data[i] = buf[i] * k + 0.5; data[i + 1] = buf[i + 1] * k + 0.5; data[i + 2] = buf[i + 2] * k + 0.5; data[i + 3] = a * 255 + 0.5; } } else data.fill(0);
+      if (has) { hit.push(key); for (const a of adjusts) if (a.visible && a.opacity) doc.adjustTile(buf, a, key); toBytes(buf, data); } else data.fill(0);
       g.putImageData(image, keyX(key) * TILE - ox, keyY(key) * TILE - oy); doc.give(buf);
     }
     return hit;

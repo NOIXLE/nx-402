@@ -5,7 +5,7 @@ import { slider, picture, pictures } from './controls.js';
 import { initBrushPanel, toolPicture } from './brush-panel.js';
 import { sortable } from './pen-ui.js';
 import { initDock, toggleCard, setTitle, resetDock, swapSides } from './dock.js';
-import { canOpen, canSave, pickFiles, pickPlace, allowed, write, remember, loadRecent, openRecent } from './files.js';
+import { canOpen, canSave, pickFiles, pickPlace, allowed, write, remember, loadRecent, openRecent, formatOf, dropped, stampOf } from './files.js';
 import { openTablet } from './tablet.js';
 import { deletePicked, clearLines } from './linework.js';
 import { tipPath, CIRCLE } from './tip.js';
@@ -16,7 +16,7 @@ import { toggleReference, toggleScratch, toggleSecond, drawSecond, restoreWindow
 import { registerAsset, removeAsset, hairsFrom, listAssets, getStamp, variants, makeRandom, TEX } from './shapes.js';
 import { seamless } from './textures.js';
 import { BLEND_MODES } from './blend.js';
-import { ONE, maskAt } from './tiles.js';
+import { ONE, maskAt, tileKey } from './tiles.js';
 import { TURN, DOT, PICK } from './cursors.js';
 import { View } from './view.js';
 import { TOOLS, SIZES, STABILIZER_LEVELS, STABILIZER_DEFAULT } from './presets.js';
@@ -103,8 +103,18 @@ function flush() {
 }
 const newId = () => `t${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
 
-function openTab({ name, width, height, prepare, document: ready, handle = null }) {
-  const d = ready || new ArtDocument(width, height); prepare?.(d); const tab = { id: newId(), name: uniqueName(name || 'Untitled'), doc: d, place: null, handle };
+/** True while the painting differs from its file (or was never saved to one). */
+const modified = (t) => !!t?.doc && t.saved !== t.doc.rev;
+/** The dot on the tabs, their tooltips and the window title. */
+function syncFile() {
+  for (const b of $('tabs').querySelectorAll('.tab')) {
+    const t = app.tabs.find((x) => x.id === b.dataset.tab); if (!t?.doc) continue; const m = modified(t); b.querySelector('.tab-dot').hidden = !m;
+    b.title = `${t.name}, ${t.doc.width} × ${t.doc.height}\n${t.handle ? `File: ${t.handle.name}` : 'Not linked to a file'}${m ? '\nUnsaved changes' : ''}\nDouble click to rename`;
+  }
+  document.title = app.tab ? `${modified(app.tab) ? '● ' : ''}${app.tab.board ? 'Collage board' : app.tab.name} - NX-402` : 'NX-402';
+}
+function openTab({ name, width, height, prepare, document: ready, handle = null, stamp = 0, unsaved = false }) {
+  const d = ready || new ArtDocument(width, height); prepare?.(d); const tab = { id: newId(), name: uniqueName(name || 'Untitled'), doc: d, place: null, handle, stamp, saved: unsaved ? -1 : d.rev };
   app.tabs.push(tab); showTab(tab); queueSave(tab); return tab;
 }
 function uniqueName(n) { let k = 2; let out = n; while (app.tabs.some((t) => t.name === out)) out = `${n} ${k++}`; return out; }
@@ -121,12 +131,13 @@ function showTab(tab) {
 }
 function syncTabs() {
   $('tabs').replaceChildren(...app.tabs.map((t) => {
-    const b = el('div', { class: `tab${t === app.tab ? ' on' : ''}`, role: 'tab', 'aria-selected': String(t === app.tab), tabindex: '0', title: t.board ? 'Collage board' : `${t.name}, ${t.doc.width} × ${t.doc.height}. Double click to rename.` }, icon(t.board ? 'dashboard' : 'image', 'x'), el('span', {}, t.name), el('button', { type: 'button', 'aria-label': `Close ${t.name}`, title: `Close${hint('closeTab')}`, onclick: (e) => { e.stopPropagation(); closeTab(t); } }, icon('close', 'x')));
+    const b = el('div', { class: `tab${t === app.tab ? ' on' : ''}`, role: 'tab', 'aria-selected': String(t === app.tab), tabindex: '0', title: t.board ? 'Collage board' : t.name }, icon(t.board ? 'dashboard' : 'image', 'x'), el('span', {}, t.name), el('i', { class: 'tab-dot', role: 'img', 'aria-label': 'Unsaved changes', hidden: '' }), el('button', { type: 'button', 'aria-label': `Close ${t.name}`, title: `Close${hint('closeTab')}`, onclick: (e) => { e.stopPropagation(); closeTab(t); } }, icon('close', 'x')));
     b.addEventListener('click', () => { if (t !== app.tab) showTab(t); }); b.addEventListener('auxclick', (e) => { if (e.button === 1) closeTab(t); }); b.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === b) showTab(t); });
     b.addEventListener('dblclick', () => { if (t.board) return; const i = el('input', { value: t.name, maxlength: '40', 'aria-label': 'Painting name' }); b.children[1].replaceWith(i); i.focus(); i.select(); let open = true; const done = (keep) => { if (!open) return; open = false; if (keep && i.value.trim()) { t.name = i.value.trim(); queueSave(t); } syncTabs(); }; i.addEventListener('blur', () => done(true)); i.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); }); });
     b.dataset.tab = t.id;
     return b;
   }), el('button', { type: 'button', class: 'tab-add', title: `New canvas${hint('newCanvas')}`, 'aria-label': 'New canvas', onclick: () => run('newCanvas') }, icon('add', 'x')));
+  syncFile();
 }
 sortable($('tabs'), {
   item: '.tab', axis: 'x', name: (b) => app.tabs.find((t) => t.id === b.dataset.tab)?.name || '', clear: () => $('tabs').querySelectorAll('.over-in').forEach((n) => n.classList.remove('over-in')), over: (b) => b.classList.add('over-in'),
@@ -134,8 +145,10 @@ sortable($('tabs'), {
 });
 async function closeTab(t = app.tab) {
   if (state.action) return; app.mode?.cancel();
-  const empty = t.board || untouched(t.doc);
-  if (!empty && !await ask(`Close "${t.name}"?`, 'It is only kept in this browser while it is open. Save it as PSD first if you want to keep it.', 'Close without saving')) return;
+  if (modified(t) && (t.handle || !untouched(t.doc))) {
+    const answer = await ask(`Save changes to "${t.handle?.name || t.name}"?`, t.handle ? 'If you don\'t save, the changes since the last save are lost.' : 'It is not saved to any file yet. If you don\'t save it, it is lost.', 'Save', 'Don\'t save');
+    if (answer === 'cancel' || (answer === 'ok' && !await savePsd(false, t))) return;
+  }
   const i = app.tabs.indexOf(t); if (i < 0) return; app.tabs.splice(i, 1); t.frame?.remove(); pending.delete(t);
   if (t.doc) { saving = saving.then(() => dropTab(t.id)).catch((err) => console.error('[Paint] could not delete a closed painting', err)); }
   sessionStale = true;
@@ -156,7 +169,8 @@ function syncBack() {
   const row = $('backRow'); const now = backOf(); if (row.children.length < 2) row.append(...BACKS.map(([type, name]) => el('button', { type: 'button', class: 'back-chip', 'data-back': type, onclick: () => run(`back${type[0].toUpperCase()}${type.slice(1)}`), title: name, 'aria-label': name })));
   for (const b of row.querySelectorAll('.back-chip')) { const t = b.dataset.back; b.setAttribute('aria-pressed', String(t === now.type)); if (!t.startsWith('checker')) b.style.setProperty('--back', { white: '#fff', black: '#000', gray: '#808080' }[t] || now.color); }
 }
-function ask(title, text, yes) { const d = $('askDialog'); $('askTitle').textContent = title; $('askText').textContent = text; $('askYes').textContent = yes; d.returnValue = ''; d.showModal(); return new Promise((r) => { d.onclose = () => r(d.returnValue === 'ok'); }); }
+/** Answers true or false; with `no` there is a third button, and it answers 'ok', 'no' or 'cancel'. */
+function ask(title, text, yes, no = '') { const d = $('askDialog'); $('askTitle').textContent = title; $('askText').textContent = text; $('askYes').textContent = yes; $('askNo').hidden = !no; $('askNo').textContent = no; d.returnValue = ''; d.showModal(); if (no) $('askYes').focus(); return new Promise((r) => { d.onclose = () => r(no ? d.returnValue || 'cancel' : d.returnValue === 'ok'); }); }
 
 // ---------------------------------------------------------------------------
 // Drawing on screen
@@ -169,7 +183,7 @@ function frame(now) {
   const a = state.action;
   // The stabilizer keeps following a pen that is held still
   if (a?.type === 'paint' && a.stab.size > 1) { feed(a, a.pen.x, a.pen.y, a.pen.pressure, Math.max(now, a.stab.pen.time), a.pen.tilt); draw(); }
-  const more = view.render(24); if (app.mode?.type === 'transform') view.front((g) => app.mode.overlay(g, view.zoom)); drawOverlay(); drawNavigator(); placeRing(); drawSecond(); if (more) draw(); // a big redraw goes on in the next frame
+  const more = view.render(a || app.mode ? 24 : 34, !a && !app.mode); if (view.idle) { placeRing(); draw(); return; } if (app.mode?.type === 'transform') view.front((g) => app.mode.overlay(g, view.zoom)); drawOverlay(); drawNavigator(); placeRing(); drawSecond(); if (more) draw(); // a big redraw goes on in the next frame
 }
 
 const ants = { raster: null, version: -1, path: null, at: 0 };
@@ -215,8 +229,9 @@ function guideAction(p) {
 }
 
 function setStatus() {
+  syncFile();
   if (!doc) return; if (app.tab?.board) { $('status').textContent = ''; return; }
-  $('status').textContent = [`${doc.width} × ${doc.height}`, state.engineMs ? `stroke ${state.engineMs.toFixed(1)} ms` : '', saveFailed ? 'not saved' : pending.size ? 'saving…' : 'saved'].filter(Boolean).join('  ·  ');
+  $('status').textContent = [`${doc.width} × ${doc.height}`, state.engineMs ? `stroke ${state.engineMs.toFixed(1)} ms` : '', saveFailed ? 'browser backup failed' : '', modified(app.tab) ? 'unsaved changes' : app.tab?.handle ? 'saved' : ''].filter(Boolean).join('  ·  ');
 }
 
 const nav = $('nav'); const navCtx = nav.getContext('2d');
@@ -598,13 +613,20 @@ function thumb(raster, mask, beyond = null) {
 }
 const iconButton = (name, label, fn) => el('button', { type: 'button', title: label, 'aria-label': label, onclick: (e) => { e.stopPropagation(); fn(); } }, icon(name, ''));
 let sorting = false; let renaming = false;
+/** Rows are kept while nothing in them changes: making them all again flickers, and is slow with many layers. */
+let rows0 = new Map(); let rowsOf = null; const marks = new WeakMap(); let markId = 0;
+const markOf = (r) => { if (!r) return 0; if (!marks.has(r)) marks.set(r, ++markId); return `${marks.get(r)}.${r.version}`; };
+function keptRow(l, depth, canClip, kept) {
+  const on = l.id === doc.activeId; const sign = JSON.stringify([depth, canClip, on, on && doc.onMask, doc.chosen.includes(l), doc.isVisible(l), l.name, l.kind, l.visible, l.opacity, l.mode, l.clip, l.locked, l.open, l.collage, l.maskOn, l.lockAlpha, l.source, !!l.fx, !!l.text, !!l.lines, !!l.adjust, markOf(l.raster), markOf(l.beyond), markOf(l.mask)]);
+  const old = rows0.get(l.id); const now = old?.sign === sign ? old : { sign, row: layerRow(l, depth, canClip) }; kept.set(l.id, now); return now.row;
+}
 function syncLayers() {
-  if (renaming || sorting || !doc) return; const rows = [];
+  if (renaming || sorting || !doc) return; const rows = []; const kept = new Map(); if (rowsOf !== doc) { rowsOf = doc; rows0.clear(); }
   const walk = (parent, depth) => {
     const list = doc.children(parent);
-    for (let i = list.length - 1; i >= 0; i--) { const l = list[i]; rows.push(layerRow(l, depth, i > 0)); if (l.kind === 'folder' && l.open) walk(l.id, depth + 1); }
+    for (let i = list.length - 1; i >= 0; i--) { const l = list[i]; rows.push(keptRow(l, depth, i > 0, kept)); if (l.kind === 'folder' && l.open) walk(l.id, depth + 1); }
   };
-  walk(0, 0); rows.unshift(...guides().rulers.map(rulerRow)); const box = $('layers'); const top = box.scrollTop; box.replaceChildren(...rows); box.scrollTop = top;
+  walk(0, 0); rows.unshift(...guides().rulers.map(rulerRow)); const box = $('layers'); const top = box.scrollTop; rows0 = kept; const stay = new Set(rows); for (const n of [...box.children]) if (!stay.has(n)) n.remove(); rows.forEach((r, i) => { if (box.children[i] !== r) box.insertBefore(r, box.children[i] || null); }); if (box.scrollTop !== top) box.scrollTop = top;
   for (const r of thumbs.keys()) if (!doc.layers.some((l) => l.raster === r || l.mask === r)) thumbs.delete(r);
 }
 /** Rulers sit above the layers. A click uses one, or stops using it. */
@@ -649,7 +671,7 @@ sortable($('layers'), {
   clear: () => { for (const row of $('layers').children) row.classList.remove(...layerMarks); },
   over(row, e) { const l = layerOf(row); const r = row.getBoundingClientRect(); const y = (e.clientY - r.top) / r.height; row.classList.add(l?.kind === 'folder' && y > 0.28 && (y < 0.72 || l.open) ? 'over-in' : y < 0.5 ? 'over-top' : 'over-bottom'); },
   drop(from, row) {
-    sorting = false; const id = +from.dataset.id; const l = row && layerOf(row); const where = row && layerMarks.find((c) => row.classList.contains(c)); if (!l || !where) { syncLayers(); return; }
+    sorting = false; rows0.clear(); const id = +from.dataset.id; const l = row && layerOf(row); const where = row && layerMarks.find((c) => row.classList.contains(c)); if (!l || !where) { syncLayers(); return; }
     const group = doc.chosen.some((x) => x.id === id) ? doc.chosenRoots.map((x) => x.id) : [id];
     if (group.length > 1) { const sib = doc.children(l.parent); doc.note = 'Move layers'; if (where === 'over-in' ? doc.placeAll(group, l.id, doc.children(l.id).at(-1)?.id || 0) : doc.placeAll(group, l.parent, where === 'over-top' ? l.id : sib[sib.indexOf(l) - 1]?.id || 0)) changed(); else { doc.note = ''; syncLayers(); } return; }
     const rest = doc.children(l.parent).filter((x) => x.id !== id); const i = rest.indexOf(l); doc.note = 'Move layer';
@@ -658,7 +680,7 @@ sortable($('layers'), {
 });
 function toggleFolder(l) { doc.layers = doc.layers.map((x) => (x.id === l.id ? { ...x, open: !x.open } : x)); syncLayers(); queueSave(); } // opening isn't worth an undo step
 function rename(layer, node, put = (v) => { doc.setProp(layer.id, { name: v }); changed(); }) {
-  renaming = true; const i = el('input', { value: layer.name, maxlength: '60', 'aria-label': 'Layer name' }); node.replaceWith(i); i.focus(); i.select();
+  renaming = true; rows0.delete(layer.id); const i = el('input', { value: layer.name, maxlength: '60', 'aria-label': 'Layer name' }); node.replaceWith(i); i.focus(); i.select();
   const done = (keep) => { if (!renaming) return; renaming = false; const v = i.value.trim(); if (keep && v && v !== layer.name) put(v); else syncLayers(); };
   i.addEventListener('blur', () => done(true)); i.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
 }
@@ -686,33 +708,47 @@ opacityBar.addEventListener('change', () => { doc.settle(); refresh(); });
 const plainName = (f) => (f.name || 'Image').replace(/\.[^.]+$/, '').slice(0, 40);
 async function pictureOf(blob, W = 8000, H = 8000) {
   const bmp = await createImageBitmap(blob); const s = Math.min(1, W / bmp.width, H / bmp.height); const w = Math.max(1, Math.round(bmp.width * s)); const h = Math.max(1, Math.round(bmp.height * s));
-  const c = new OffscreenCanvas(w, h); const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, w, h); bmp.close(); return { w, h, data: g.getImageData(0, 0, w, h).data };
+  const c = new OffscreenCanvas(w, h); const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, w, h); bmp.close(); return { w, h, whole: s === 1, data: g.getImageData(0, 0, w, h).data };
 }
-async function openFile(file, asLayer = false, handle = null) {
+async function openFile(file, asLayer = false, handle = null, unsaved = false) {
   try {
-    const head = new Uint8Array(await file.slice(0, 32).arrayBuffer());
-    if (isPsd(head)) { openTab({ name: plainName(file), document: readPsd(new Uint8Array(await file.arrayBuffer())), handle }); if (handle) remember(handle); return; }
+    const head = new Uint8Array(await file.slice(0, 32).arrayBuffer()); const stamp = file.lastModified;
+    if (handle && (!asLayer || isPsd(head))) for (const t of app.tabs) if (t.handle && await t.handle.isSameEntry(handle).catch(() => false)) { if (t !== app.tab) showTab(t); toast(t.stamp && t.stamp !== stamp ? `"${handle.name}" is already open, and has changed on disk since. Close its tab and open it again to see that version.` : `"${handle.name}" is already open`, 'info'); return; }
+    if (isPsd(head)) { openTab({ name: plainName(file), document: readPsd(new Uint8Array(await file.arrayBuffer())), handle, stamp }); if (handle) remember(handle); return; }
     if (asLayer) { const { w, h, data } = await pictureOf(file, doc.width, doc.height); const layer = doc.makeLayer({ name: plainName(file) }); layer.raster.putRGBA8(data, w, h, Math.round((doc.width - w) / 2), Math.round((doc.height - h) / 2)); doc.insert([layer]); changed(); return; }
-    const { w, h, data } = await pictureOf(file); openTab({ name: plainName(file), width: Math.max(16, w), height: Math.max(16, h), prepare: (d) => { d.active.raster.putRGBA8(data, w, h); d.layers[0].name = plainName(file); } }); if (handle) remember(handle);
+    const { w, h, data, whole } = await pictureOf(file); const own = whole && w >= 16 && h >= 16 && formatOf(handle?.name) ? handle : null; /* a reduced picture must not replace the original */ openTab({ name: plainName(file), handle: own, stamp, unsaved, width: Math.max(16, w), height: Math.max(16, h), prepare: (d) => { d.active.raster.putRGBA8(data, w, h); d.layers[0].name = plainName(file); } }); if (handle) remember(handle);
   } catch (err) { console.error('[Paint] open failed', err); toast(/PSD|8000|PSB/.test(err.message) ? err.message : 'That file could not be opened as an image', 'error'); }
 }
-async function openFiles(files, asLayer) { for (const f of files) await openFile(f, asLayer); }
+async function openFiles(files, asLayer) { for (const f of files) await openFile(f.file || f, asLayer, f.handle || null); }
 $('file').addEventListener('change', () => { const f = [...$('file').files]; $('file').value = ''; openFiles(f, false); });
 $('layerFile').addEventListener('change', () => { const f = [...$('layerFile').files]; $('layerFile').value = ''; openFiles(f, true); });
 const hasFiles = (e) => e.dataTransfer?.types.includes('Files');
 window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
-window.addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); openFiles([...e.dataTransfer.files], !e.target.closest?.('.tab-strip')); }); // on the tabs: a new tab; on the canvas: a layer
+window.addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); const asLayer = !e.target.closest?.('.tab-strip'); dropped(e.dataTransfer).then((list) => openFiles(list, asLayer)); }); // on the tabs: a new tab; on the canvas: a layer
 
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
 const fileName = (tab = app.tab) => tab.name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'painting';
-/** Saves over the same file when there is one; the first time, or with `as`, it asks where. */
-async function savePsd(as = false) {
-  const { tab } = app; const adj = doc.layers.some((l) => l.adjust); const deep = !!doc.deep; const kind = deep ? '16-bit PSD saved' : 'PSD saved'; const note = () => toast(adj ? `${kind}. Other programs show the adjustment layers as empty: flatten a copy for them.` : doc.layers.some((l) => l.text || l.fx || l.lines) ? `${kind}. Text and effects stay editable here; other programs see pixels.` : kind, adj ? 'warn' : 'success');
+/** One plain layer can go back to a PNG, JPEG or WebP without losing anything; the rest needs a PSD. */
+function fitsPicture(d, type) {
+  const [l, more] = d.layers; if (more || d.deep || l.kind !== 'layer' || !l.visible || l.opacity !== 1 || l.mode !== 'normal' || l.mask || l.fx || l.text || l.lines || l.adjust || l.beyond) return false; if (type !== 'image/jpeg') return true;
+  for (let y = 0; y < d.height; y += 64) for (let x = 0; x < d.width; x += 64) { const t = l.raster.tiles.get(tileKey(x >> 6, y >> 6)); if (!t) return false; const w = Math.min(64, d.width - x); const h = Math.min(64, d.height - y); for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) if (t[(v * 64 + u) * 4 + 3] < ONE) return false; } return true;
+}
+function pictureBlob(d, type) { const c = new OffscreenCanvas(d.width, d.height); c.getContext('2d').putImageData(new ImageData(d.mergedRGBA8(), d.width, d.height), 0, 0); return c.convertToBlob({ type, quality: 0.95 }); }
+/** Saves over the painting's own file. Without one, or with `as`, it asks where. Returns true when it is saved. */
+async function savePsd(as = false, tab = app.tab) {
+  const { doc: d } = tab; if (tab.saving) return false; const deep = !!d.deep; const kind = deep ? '16-bit PSD saved' : 'PSD saved'; const adj = d.layers.some((l) => l.adjust); const note = () => toast(adj ? `${kind}. Other programs show the adjustment layers as empty: flatten a copy for them.` : d.layers.some((l) => l.text || l.fx || l.lines) ? `${kind}. Text and effects stay editable here; other programs see pixels.` : kind, adj ? 'warn' : 'success');
+  const finish = (rev) => { tab.saved = rev; syncTabs(); queueSave(tab); return true; }; tab.saving = true;
   try {
-    if (!canSave()) { download(new Blob([writePsd(doc, { deep })], { type: 'image/vnd.adobe.photoshop' }), `${fileName()}.psd`); note(); return; }
-    let to = as ? null : tab.handle; const first = !to; if (to && !await allowed(to, 'readwrite')) { toast('The browser needs your permission to save over that file', 'warn'); return; } to ||= await pickPlace(`${fileName()}.psd`); if (!to) return;
-    const { doc: d } = tab; await write(to, writePsd(d, { deep })); tab.handle = to; remember(to); if (first) { tab.name = to.name.replace(/\.psd$/i, '').slice(0, 40) || tab.name; syncTabs(); } queueSave(tab); note();
-  } catch (err) { console.error('[Paint] PSD failed', err); toast('The PSD could not be saved', 'error'); }
+    if (!canSave()) { const { rev } = d; download(new Blob([writePsd(d, { deep })], { type: 'image/vnd.adobe.photoshop' }), `${fileName(tab)}.psd`); note(); return finish(rev); }
+    let to = as ? null : tab.handle; const type = to && formatOf(to.name); if (type && !fitsPicture(d, type)) { to = null; toast('This painting now has things only a PSD can keep, so it needs a new file', 'info'); }
+    if (to) {
+      if (!await allowed(to, 'readwrite')) { toast('The browser needs your permission to save over that file', 'warn'); return false; }
+      const stamp = await stampOf(to); if (stamp === null) { toast(`"${to.name}" was moved or deleted. Choose where to save it.`, 'warn'); to = null; } else if (tab.stamp && stamp !== tab.stamp && !await ask(`Replace "${to.name}"?`, 'Another program changed this file after you opened or saved it here. Saving replaces that version.', 'Replace')) return false;
+    }
+    const first = !to; if (first) { to = await pickPlace(`${fileName(tab)}.psd`); if (!to) return false; }
+    const { rev } = d; const back = !first && formatOf(to.name); await write(to, back ? await pictureBlob(d, back) : writePsd(d, { deep })); // what is painted meanwhile still counts as unsaved
+    tab.handle = to; tab.stamp = await stampOf(to).catch(() => 0) || 0; remember(to); if (first) tab.name = to.name.replace(/\.psd$/i, '').slice(0, 40) || tab.name; if (back) toast(`"${to.name}" saved`, 'success'); else note(); return finish(rev);
+  } catch (err) { console.error('[Paint] save failed', err); toast('The file could not be saved', 'error'); return false; } finally { tab.saving = false; }
 }
 /** A copy for printing. The painting itself stays in RGB, and keeps saving to its own file. */
 async function saveCmyk() {
@@ -773,7 +809,7 @@ function sized() { view.setDocument(doc); view.fit(); const g = doc.guides; if (
 
 const commands = {
   newCanvas: () => { $('newDialog').returnValue = ''; listSizes(); showSize(); $('newDialog').showModal(); }, open: openPicker, recent: () => openRecent((file, handle) => openFile(file, false, handle)), openAsLayer: () => $('layerFile').click(),
-  fromClipboard: async () => { try { for (const it of await navigator.clipboard.read()) { const t = it.types.find((x) => x.startsWith('image/')); if (t) { await openFile(new File([await it.getType(t)], 'Clipboard.png', { type: t })); return; } } toast('There is no image on the clipboard', 'warn'); } catch { toast('The browser did not allow reading the clipboard', 'warn'); } },
+  fromClipboard: async () => { try { for (const it of await navigator.clipboard.read()) { const t = it.types.find((x) => x.startsWith('image/')); if (t) { await openFile(new File([await it.getType(t)], 'Clipboard.png', { type: t }), false, null, true); return; } } toast('There is no image on the clipboard', 'warn'); } catch { toast('The browser did not allow reading the clipboard', 'warn'); } },
   savePsdCmyk: () => saveCmyk(), savePsd: () => savePsd(), savePsdAs: () => savePsd(true), savePsd16: async () => { const was = doc.deep; const { tab } = app; const before = tab.handle; doc.deep = true; await savePsd(true); if (canSave() && tab.handle === before) tab.doc.deep = was; },
   timelapse: openTimelapse, addRuler: () => { doc.changeRulers((g) => addRuler(g, 'line', doc.width, doc.height)); changed(); openGuides('ruler'); },
   exportPng: () => exportImage('image/png', 'png'), exportJpg: () => exportImage('image/jpeg', 'jpg'), exportWebp: () => exportImage('image/webp', 'webp'),
@@ -786,7 +822,7 @@ const commands = {
   lockPaint: toggle('lockPaint'), lockMove: toggle('lockMove'), setSource: () => { const { active } = doc; doc.change(() => { doc.layers = doc.layers.map((l) => ({ ...l, source: l.id === active.id && !active.source })); }); changed(); },
   straight: () => { state.straight = !state.straight; $('straightBtn').setAttribute('aria-pressed', String(state.straight)); },
   canvasSize: openCanvasSize, imageSize: openImageSize, cropToSelection: needSel(() => { const [x0, y0, x1, y1] = doc.selection.bounds(); if (x1 - x0 < 16 || y1 - y0 < 16) { toast('Select an area of at least 16 × 16 px', 'warn'); return; } doc.together(() => { doc.select(null); doc.resizeCanvas(x1 - x0, y1 - y0, -x0, -y0); }); sized(); }), turnCw: turn('cw'), turnCcw: turn('ccw'), mirrorCanvas: turn('h'), flipCanvas: turn('v'),
-  addLayer: () => { doc.addLayer(); changed(); }, addLinework: () => { doc.addLayer({ name: 'Linework', lines: [] }); changed(); selectTool('linepen'); }, addFolder: () => { doc.addLayer({ kind: 'folder' }); changed(); }, groupLayer: () => { doc.groupAll(ids()); changed(); }, ungroup: () => done(doc.ungroup(), 'Pick a folder first'), duplicateLayer: () => { doc.duplicateLayers(ids()); changed(); }, removeLayer: () => done(doc.removeLayers(ids()), 'A painting needs at least one layer'),
+  addLayer: () => { doc.addLayer(); changed(); }, addLinework: () => { doc.addLayer({ name: 'Linework', lines: [] }); changed(); selectTool('linepen'); }, addFolder: () => { if (doc.chosen.length > 1) doc.groupAll(ids()); else doc.addLayer({ kind: 'folder' }); changed(); }, groupLayer: () => { doc.groupAll(ids()); changed(); }, ungroup: () => done(doc.ungroup(), 'Pick a folder first'), duplicateLayer: () => { doc.duplicateLayers(ids()); changed(); }, removeLayer: () => done(doc.removeLayers(ids()), 'A painting needs at least one layer'),
   mergeDown: () => (doc.chosen.length > 1 ? done(doc.mergeAll(ids()), 'One of the picked layers is locked') : done(doc.mergeDown(), 'There is no unlocked paint layer below to merge into')), transferDown: () => done(doc.mergeDown(true), 'There is no unlocked paint layer below to paint into'), mergeVisible: () => { doc.flatten(true); changed(); }, flatten: () => { doc.flatten(false); changed(); },
   addMask: () => done(doc.addMask(), 'This layer already has a mask'), removeMask: () => done(doc.removeMask(false), 'This layer has no mask'), applyMask: () => { if (doc.active.kind === 'folder') { toast('Folder masks stay as they are. Convert the folder to pixels to apply it.', 'warn'); return; } done(doc.removeMask(true), 'This layer has no mask'); }, editMask: () => { if (!doc.active.mask) { toast('This layer has no mask', 'warn'); return; } doc.onMask = !doc.onMask; refresh(); },
   effects: openEffects, rasterize: () => { if (doc.active.adjust) { toast('Merge an adjustment layer down to apply it', 'warn'); return; } doc.rasterize(); changed(); if (state.toolId === 'text') buildParams(); }, lumToOpacity: () => { if (canEdit()) done(doc.luminanceToOpacity()); },

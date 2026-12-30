@@ -5,7 +5,7 @@
  * their order in the list. Selecting never changes the order: only explicit moves do.
  * The one exception is a folder marked `collage`: see raiseInCollage.
  */
-import { Raster, TILE, ONE, tileKey, keyX, keyY, maskAt } from './tiles.js';
+import { Raster, TILE, ONE, SOLID, tileKey, keyX, keyY, maskAt, isOpaque } from './tiles.js';
 import { blendBuffer } from './blend.js';
 import { renderLines, mapLines } from './lines.js';
 import { effectReach, paintUnder, paintInside } from './effects.js';
@@ -16,6 +16,9 @@ const PX = TILE * TILE;
 const UNDO_STEPS = 100;
 const UNDO_BYTES = 600 * 1024 * 1024;
 const COVER = 2000; // cached tiles, 64 KB each
+/** What decides how an entry looks. The rest (name, locks…) never needs a redraw. */
+const LOOK = ['id', 'kind', 'parent', 'visible', 'opacity', 'mode', 'clip', 'adjust', 'mask', 'maskOn', 'fx', 'raster'];
+const alike = (a, b) => LOOK.every((k) => a[k] === b[k]);
 
 /** Text settings moved to another place, with the line it follows. */
 export const movedText = (t, dx, dy) => ({ ...t, x: t.x + dx, y: t.y + dy, ...(t.path?.pts ? { path: { ...t.path, pts: t.path.pts.map(([x, y]) => [x + dx, y + dy]) } } : {}) });
@@ -35,6 +38,8 @@ export class ArtDocument {
     this.selection = null;
     this.undoStack = [];
     this.redoStack = [];
+    /** Names the present state. Undo brings back the earlier number, so it tells if anything differs from the saved file */
+    this.rev = 0; this.revs = 0;
     this.edit = null;
     /** Tile keys whose composite is out of date */
     this.dirty = new Set();
@@ -116,6 +121,16 @@ export class ArtDocument {
     return true;
   }
 
+  /** Swaps the whole contents of a raster as one undo step. The old tiles go to the history as they are: nothing is copied. */
+  replacePixels(raster, next) {
+    this.endPixels(); const before = new Map(); const { tiles } = raster;
+    for (const [key, tile] of tiles) if (next.get(key) !== tile) before.set(key, tile);
+    for (const key of next.keys()) if (!tiles.has(key)) before.set(key, null);
+    if (!before.size) return false;
+    for (const key of before.keys()) { const t = next.get(key); if (t) tiles.set(key, t); else tiles.delete(key); this.dirty.add(key); }
+    raster.version++; this.push({ type: 'pixels', raster, tiles: before }); return true;
+  }
+
   cancelPixels() {
     const e = this.edit;
     if (!e) return;
@@ -125,6 +140,7 @@ export class ArtDocument {
 
   push(step) {
     step.name ??= this.note || (step.type === 'list' ? 'Layer settings' : 'Paint'); // for the history list
+    step.was = this.rev; this.rev = ++this.revs;
     this.undoStack.push(step);
     this.redoStack.length = 0;
     let bytes = 0;
@@ -153,9 +169,9 @@ export class ArtDocument {
     this.endPixels();
     const before = this.listState();
     const result = fn();
-    this.kids = null;
+    this.kids = null; this.dirtySince(before);
     const top = this.undoStack.at(-1);
-    if (tag && top?.tag === tag && !this.redoStack.length) return result; // dragging one slider is one step
+    if (tag && top?.tag === tag && !this.redoStack.length) { this.rev = ++this.revs; return result; } // dragging one slider is one step
     this.push({ type: 'list', state: before, tag });
     return result;
   }
@@ -163,7 +179,7 @@ export class ArtDocument {
   /** Changes the rulers as one undo step. fn(guides) may edit them in place. */
   changeRulers(fn, tag = null) {
     this.endPixels(); const g = this.guides; const { rulers, rulerId } = g; g.rulers = structuredClone(rulers); const result = fn(g);
-    const top = this.undoStack.at(-1); if (tag && top?.tag === tag && !this.redoStack.length) return result;
+    const top = this.undoStack.at(-1); if (tag && top?.tag === tag && !this.redoStack.length) { this.rev = ++this.revs; return result; }
     this.push({ type: 'rulers', rulers, rulerId, tag, name: this.note || 'Ruler' }); return result;
   }
 
@@ -174,7 +190,8 @@ export class ArtDocument {
     this.endPixels();
     const step = from.pop();
     if (!step) return false;
-    to.push({ ...this.applyStep(step), name: step.name });
+    const { rev } = this; this.rev = step.was;
+    to.push({ ...this.applyStep(step), name: step.name, was: rev });
     return true;
   }
 
@@ -184,8 +201,7 @@ export class ArtDocument {
     if (step.type === 'pixels') return { type: 'pixels', raster: step.raster, tiles: this.swapTiles(step.raster, step.tiles) };
     const now = this.listState();
     Object.assign(this, step.state);
-    this.kids = null;
-    this.dirtyAll();
+    this.kids = null; this.dirtySince(now);
     return { type: 'list', state: now };
   }
 
@@ -214,7 +230,6 @@ export class ArtDocument {
       const next = [...this.layers]; next.splice(at, 0, ...entries); this.layers = next;
       this.activeId = entries.at(-1).id; this.onMask = false;
     });
-    this.dirtyAll();
     return entries.at(-1);
   }
 
@@ -227,7 +242,6 @@ export class ArtDocument {
     if (!left.some((x) => x.kind === 'layer')) return false;
     const sib = this.children(l.parent); const i = sib.indexOf(l); const near = sib[i - 1] || sib[i + 1] || this.get(l.parent);
     this.change(() => { this.layers = left; if (gone.has(this.activeId)) this.activeId = (near && !gone.has(near.id) ? near : left.at(-1)).id; this.onMask = false; });
-    this.dirtyAll();
     return true;
   }
 
@@ -235,7 +249,7 @@ export class ArtDocument {
   removeLayers(ids) {
     if (ids.length === 1) return this.removeLayer(ids[0]);
     const gone = new Set(ids.flatMap((id) => [id, ...this.descendants(id).map((d) => d.id)])); const left = this.layers.filter((l) => !gone.has(l.id)); if (!left.some((l) => l.kind === 'layer')) return false;
-    const low = this.layers.findIndex((l) => gone.has(l.id)); this.change(() => { this.layers = left; this.activeId = (left[low - 1] || left[0]).id; this.onMask = false; }); this.dirtyAll(); return true;
+    const low = this.layers.findIndex((l) => gone.has(l.id)); this.change(() => { this.layers = left; this.activeId = (left[low - 1] || left[0]).id; this.onMask = false; }); return true;
   }
   /** Copies several entries, each right above its original, and picks the copies. */
   duplicateLayers(ids) { const made = []; this.together(() => { for (const id of ids) made.push(this.duplicateLayer(id).id); }); this.picked = new Set(made); return made; }
@@ -259,7 +273,6 @@ export class ArtDocument {
     for (const c of copies) if (ids.has(c.parent)) c.parent = ids.get(c.parent);
     const top = copies.find((c) => c.id === ids.get(id)); top.name = `${src.name} copy`;
     this.change(() => { const next = [...this.layers]; next.splice(this.indexOf(id) + 1, 0, ...copies); this.layers = next; this.activeId = top.id; });
-    this.dirtyAll();
     return top;
   }
 
@@ -275,7 +288,6 @@ export class ArtDocument {
       else { const first = next.findIndex((x) => x.parent === parent); next.splice(first < 0 ? next.length : first, 0, moved); }
       this.layers = next;
     });
-    this.dirtyAll();
     return true;
   }
 
@@ -297,7 +309,6 @@ export class ArtDocument {
   group(id = this.activeId, props = {}) {
     const l = this.get(id); const f = this.makeLayer({ kind: 'folder', parent: l.parent, ...props });
     this.change(() => { const next = this.layers.map((x) => (x.id === id ? { ...x, parent: f.id, clip: false } : x)); next.splice(this.indexOf(id) + 1, 0, f); this.layers = next; this.activeId = f.id; });
-    this.dirtyAll();
     return f;
   }
 
@@ -305,7 +316,7 @@ export class ArtDocument {
   groupAll(ids) {
     if (ids.length === 1) return this.group(ids[0]);
     const top = this.get(ids.at(-1)); const f = this.makeLayer({ kind: 'folder', parent: top.parent }); const inside = this.layers.filter((l) => ids.includes(l.id)).map((l, i) => ({ ...l, parent: f.id, clip: i ? l.clip : false }));
-    this.change(() => { this.layers = this.layers.flatMap((l) => (l.id === top.id ? [...inside, f] : ids.includes(l.id) ? [] : [l])); this.activeId = f.id; this.onMask = false; }); this.dirtyAll(); return f;
+    this.change(() => { this.layers = this.layers.flatMap((l) => (l.id === top.id ? [...inside, f] : ids.includes(l.id) ? [] : [l])); this.activeId = f.id; this.onMask = false; }); return f;
   }
 
   ungroup(id = this.activeId) {
@@ -316,14 +327,12 @@ export class ArtDocument {
       if (!next.length) next.push(this.makeLayer());
       this.layers = next; this.activeId = inside.at(-1)?.id || next.at(-1).id;
     });
-    this.dirtyAll();
     return true;
   }
 
   setProp(id, props, tag = null) { this.setProps([id], props, tag); }
   setProps(ids, props, tag = null) {
     this.change(() => { this.layers = this.layers.map((l) => (ids.includes(l.id) ? { ...l, ...props } : l)); }, tag);
-    this.dirtyAll();
   }
 
   addMask(id = this.activeId) {
@@ -336,7 +345,6 @@ export class ArtDocument {
       mask.prune();
     }
     this.change(() => { this.layers = this.layers.map((x) => (x.id === id ? { ...x, mask, maskOn: true } : x)); this.onMask = true; this.selection = null; });
-    this.dirtyAll();
     return true;
   }
 
@@ -345,11 +353,10 @@ export class ArtDocument {
     this.together(() => {
       if (apply && l.raster && l.maskOn) {
         this.beginPixels(l.raster);
-        for (const [key, m] of l.mask.tiles) { if (!l.raster.tiles.has(key)) continue; const t = l.raster.writable(keyX(key), keyY(key)); for (let i = 0; i < t.length; i += 4) { const k = maskAt(m, i); t[i] *= k; t[i + 1] *= k; t[i + 2] *= k; t[i + 3] *= k; } }
+        for (const [key, m] of l.mask.tiles) { if (!l.raster.tiles.has(key)) continue; const t = l.raster.writable(keyX(key), keyY(key)); this.dirty.add(key); for (let i = 0; i < t.length; i += 4) { const k = maskAt(m, i); t[i] *= k; t[i + 1] *= k; t[i + 2] *= k; t[i + 3] *= k; } }
       }
       this.setProp(id, apply ? { mask: null, text: null, lines: null } : { mask: null }); this.onMask = false;
     });
-    this.dirtyAll();
     return true;
   }
 
@@ -403,7 +410,7 @@ export class ArtDocument {
       for (const key of keys) {
         const src = this.take(); const has = this.composeGroup([{ ...top, visible: true, opacity: 1, mode: 'normal', clip: false }], src, key);
         if (has) {
-          const out = below.raster.writable(keyX(key), keyY(key)); load(dst, out);
+          const out = below.raster.writable(keyX(key), keyY(key)); this.dirty.add(key); load(dst, out);
           blendBuffer(dst, src, PX, top.mode, top.opacity, top.clip && !below.clip);
           for (let k = 0; k < out.length; k++) out[k] = dst[k] * ONE + 0.5;
         }
@@ -440,6 +447,7 @@ export class ArtDocument {
   }
 
   clear(raster = this.target) {
+    if (raster?.tiles.size && !this.selection && !this.layers.some((x) => x.raster === raster && x.beyond)) return this.replacePixels(raster, new Map());
     const l = !this.selection && raster && this.layers.find((x) => x.raster === raster && x.beyond);
     if (l) return this.together(() => { this.change(() => { this.layers = this.layers.map((x) => (x === l ? { ...x, beyond: null } : x)); }); this.clear(raster); });
     if (!raster?.tiles.size) return false;
@@ -449,6 +457,10 @@ export class ArtDocument {
   }
 
   fill(color, { raster = this.target, lock = false } = {}) {
+    if (!lock && !this.selection) {
+      const one = new Uint16Array(PX * 4); for (let i = 0; i < one.length; i += 4) { one[i] = color[0] * ONE + 0.5; one[i + 1] = color[1] * ONE + 0.5; one[i + 2] = color[2] * ONE + 0.5; one[i + 3] = ONE; } const white = one.every((v) => v === ONE);
+      const all = new Raster(this.width, this.height); for (let ty = 0; ty * TILE < this.height; ty++) for (let tx = 0; tx * TILE < this.width; tx++) all.tiles.set(tileKey(tx, ty), white ? SOLID : one.slice()); return this.replacePixels(raster, all.trim().tiles);
+    }
     this.beginPixels(raster);
     const c = color.map((v) => v * ONE);
     this.eachPixel(raster, !lock, (t, i, x, y, k) => {
@@ -467,24 +479,19 @@ export class ArtDocument {
   }
 
   /** A layer's paint together with what lies outside the canvas, on one big raster with the canvas in the middle. */
-  wide(l) {
-    const { width: W, height: H } = this; const big = l.beyond ? l.beyond.clone() : new Raster(W * 3, H * 3); const b = l.raster.bounds(); if (!b) return big; const w = b[2] - b[0];
-    for (let y = b[1]; y < b[3]; y += 256) { const n = Math.min(256, b[3] - y); big.paste(b[0] + W, y + H, w, n, l.raster.copy(b[0], y, w, n)); }
-    return big;
+  wide(l, dx = 0, dy = 0) {
+    const { width: W, height: H } = this; const big = new Raster(W * 3, H * 3); if (l.beyond) big.blit(l.beyond, dx, dy); return big.blit(l.raster, W + dx, H + dy);
   }
   /** The opposite: what is inside the canvas, and the rest (null when nothing is outside). Empties the middle of `big`. */
   split(big) {
-    const { width: W, height: H } = this; const raster = new Raster(W, H);
-    for (let y = 0; y < H; y += 256) { const n = Math.min(256, H - y); raster.paste(0, y, W, n, big.copy(W, y + H, W, n)); } raster.prune();
+    const { width: W, height: H } = this; const raster = new Raster(W, H).blit(big, -W, -H); raster.prune();
     big.forRect(W, H, W * 2, H * 2, false, (t, tx, ty, ax, ay, bx, by) => { for (let y = ay; y < by; y++) { const i = ((y & 63) * TILE + (ax & 63)) * 4; t.fill(0, i, i + (bx - ax) * 4); } }); big.prune();
     return { raster, beyond: big.tiles.size ? big : null };
   }
 
   /** Shifts whole pixels of a raster; what leaves it is lost (see wide). */
   shifted(raster, dx, dy) {
-    const out = new Raster(raster.width, raster.height); const b = raster.bounds(); if (!b) return out;
-    const w = b[2] - b[0]; const h = b[3] - b[1];
-    for (let y = 0; y < h; y += 512) { const n = Math.min(512, h - y); out.paste(b[0] + dx, b[1] + y + dy, w, n, raster.copy(b[0], b[1] + y, w, n)); }
+    const out = new Raster(raster.width, raster.height).blit(raster, dx, dy);
     out.prune();
     return out;
   }
@@ -498,11 +505,11 @@ export class ArtDocument {
       for (const r of rasters) {
         const l = !sel && ownerOf(r); const b = r.bounds();
         if (l && !l.lines && (l.beyond || (b && (b[0] + dx < 0 || b[1] + dy < 0 || b[2] + dx > this.width || b[3] + dy > this.height)))) {
-          const { raster, beyond } = this.split(this.shifted(this.wide(l), dx, dy)); outside.set(l.id, beyond); this.beginPixels(r);
-          for (const key of [...r.tiles.keys()]) { r.writable(keyX(key), keyY(key)).fill(0); this.dirty.add(key); } this.stampOver(r, raster); this.endPixels(); continue;
+          const { raster, beyond } = this.split(this.wide(l, dx, dy)); outside.set(l.id, beyond); this.replacePixels(r, raster.tiles); continue;
         }
+        if (!sel) { this.replacePixels(r, this.shifted(r, dx, dy).tiles); continue; }
         const part = r.clone();
-        if (sel) for (const key of [...part.tiles.keys()]) { const s = sel.tiles.get(key); if (!s) { part.tiles.delete(key); continue; } const t = part.mine(key); for (let i = 0; i < t.length; i++) t[i] = (t[i] * s[i | 3]) / ONE + 0.5; }
+        for (const key of [...part.tiles.keys()]) { const s = sel.tiles.get(key); if (!s) { part.tiles.delete(key); continue; } const t = part.mine(key); for (let i = 0; i < t.length; i++) t[i] = (t[i] * s[i | 3]) / ONE + 0.5; }
         const moved = this.shifted(part, dx, dy);
         this.beginPixels(r);
         this.eachPixel(r, false, (t, i, x, y, k) => { const m = 1 - k; t[i] *= m; t[i + 1] *= m; t[i + 2] *= m; t[i + 3] *= m; });
@@ -566,8 +573,7 @@ export class ArtDocument {
   cropTo(width, height, dx, dy) {
     this.remake(width, height, (r, ow, oh) => {
       const out = new Raster(width, height); const l = this.layers.find((x) => x.raster === r && x.beyond);
-      if (l) { const big = this.wide(l); for (let y = 0; y < height; y += 256) { const n = Math.min(256, height - y); out.paste(0, y, width, n, big.copy(ow - dx, oh - dy + y, width, n)); } out.prune(); return out; }
-      for (let y = 0; y < oh; y += 256) { const n = Math.min(256, oh - y); out.paste(dx, y + dy, ow, n, r.copy(0, y, ow, n)); }
+      if (l) out.blit(l.beyond, dx - ow, dy - oh); out.blit(r, dx, dy);
       out.prune(); return out;
     }, (t) => movedText(t, dx, dy), (x, y) => [x + dx, y + dy]);
   }
@@ -584,6 +590,36 @@ export class ArtDocument {
     for (let ty = Math.max(0, Math.floor(y0)) >> 6; ty <= ty1; ty++) for (let tx = Math.max(0, Math.floor(x0)) >> 6; tx <= tx1; tx++) this.dirty.add(tileKey(tx, ty));
   }
   dirtyAll() { this.dirtyRect([0, 0, this.width, this.height]); }
+
+  /** Marks only the tiles that can look different from the way they did in `before` (see listState). */
+  dirtySince(before) {
+    const a = before.layers; const b = this.layers; if (before.width !== this.width || before.height !== this.height) { this.dirtyAll(); return; }
+    let was; let now;
+    if (a.length === b.length && a.every((l, i) => l.id === b[i].id)) { was = a.filter((l, i) => !alike(l, b[i])); now = b.filter((l, i) => !alike(l, a[i])); } else {
+      // Entries came, went or moved: whatever lies between the first and the last difference
+      let i = 0; while (i < a.length && i < b.length && alike(a[i], b[i])) i++; let n = 0; while (n < a.length - i && n < b.length - i && alike(a[a.length - 1 - n], b[b.length - 1 - n])) n++;
+      was = a.slice(i, a.length - n); now = b.slice(i, b.length - n);
+    }
+    if (this.markEntries(a, was) || this.markEntries(b, now)) this.dirtyAll();
+  }
+  /** Marks where some entries of `list` have paint. Returns true if that could be anywhere. */
+  markEntries(list, some) {
+    if (!some.length) return false; const by = new Map(list.map((l) => [l.id, l])); const kids = new Map(); for (const l of list) { if (!kids.has(l.parent)) kids.set(l.parent, []); kids.get(l.parent).push(l); }
+    const shown = (l) => { for (let n = l; n; n = by.get(n.parent)) if (!n.visible || !n.opacity) return false; return true; }; const done = new Set();
+    const mark = (l, reach) => {
+      if (!l.visible || !l.opacity) return false; if (l.adjust) return true; reach += effectReach(l.fx);
+      if (l.kind === 'folder') return (kids.get(l.id) || []).some((k) => mark(k, reach));
+      if (done.has(l)) return false; if (!reach) done.add(l); const n = Math.ceil(reach / TILE); const mx = (this.width - 1) >> 6; const my = (this.height - 1) >> 6;
+      for (const key of l.raster.tiles.keys()) { if (!n) { this.dirty.add(key); continue; } for (let y = Math.max(0, keyY(key) - n); y <= Math.min(my, keyY(key) + n); y++) for (let x = Math.max(0, keyX(key) - n); x <= Math.min(mx, keyX(key) + n); x++) this.dirty.add(tileKey(x, y)); }
+      return false;
+    };
+    for (const l of some) {
+      if (l.parent && !(by.has(l.parent) && shown(by.get(l.parent)))) continue; if (mark(l, 0)) return true;
+      // What is clipped to it depends on it too
+      const sib = kids.get(l.parent); for (let i = sib.indexOf(l) + 1; i < sib.length && sib[i].clip; i++) if (mark(sib[i], 0)) return true;
+    }
+    return false;
+  }
 
   /** Hands over the tiles to redraw. Effects reach beyond the tile that changed. */
   takeDirty() {
@@ -657,16 +693,18 @@ export class ArtDocument {
     return out;
   }
 
-  /** Draws a list of siblings onto `out`. Returns true if anything was drawn. */
-  composeGroup(list, out, key, from = 0, until = -1) {
+  /** Draws a list of siblings onto `out`. Returns true if anything was drawn. `under`: there may already be something on it. */
+  composeGroup(list, out, key, from = 0, until = -1, under = out !== this.accum || from > 0) {
     let used = false;
+    // Nothing under a layer that covers the whole tile can show: start there
+    for (let j = list.length - 1; j > from; j--) { const l = list[j]; if (l.clip || l.kind !== 'layer' || !l.visible || l.opacity !== 1 || l.mode !== 'normal' || l.fx || l.mask || l.adjust || list[j + 1]?.clip) continue; const t = l.raster.tiles.get(key); if (t && isOpaque(t)) { from = j; if (from >= until) until = -1; break; } }
     for (let i = from; i < list.length;) {
       if (i === until) { if (this.below.size > COVER) this.below.clear(); this.below.set(key, out.slice()); }
       const base = list[i]; let end = i + 1;
       while (end < list.length && list[end].clip) end++;
       if (base.visible && base.opacity > 0) {
         if (base.adjust) { if (used || until < 0) this.adjustTile(out, base, key); } else if (base.kind === 'folder' && base.mode === 'pass' && base.opacity === 1 && !base.mask && !base.fx && end === i + 1) {
-          if (this.composeGroup(this.children(base.id), out, key)) used = true;
+          if (this.composeGroup(this.children(base.id), out, key, 0, -1, used || under)) used = true;
         } else {
           const { fx } = base;
           if (fx && (fx.shadow || (fx.outline && fx.outline.place !== 'inside'))) {
@@ -675,7 +713,7 @@ export class ArtDocument {
             this.give(u);
           }
           // A plain layer goes straight from its tile to the picture
-          if (base.kind === 'layer' && base.mode === 'normal' && !fx && !base.mask && end === i + 1) { const t = base.raster.tiles.get(key); if (t) { over(out, t, base.opacity, used || out !== this.accum || from > 0); used = true; } i = end; continue; }
+          if (base.kind === 'layer' && base.mode === 'normal' && !fx && !base.mask && end === i + 1) { const t = base.raster.tiles.get(key); if (t) { over(out, t, base.opacity, used || under); used = true; } i = end; continue; }
           const buf = this.content(base, key);
           if (buf) {
             for (let j = i + 1; j < end; j++) {
@@ -706,27 +744,20 @@ export class ArtDocument {
     this.children(0);
     if (this.kids.plain) {
       let only = null; let count = 0;
-      for (const l of this.layers) if (l.visible && l.raster.tiles.has(key)) { only = l; count++; }
+      for (let i = this.layers.length - 1; i >= 0; i--) { const l = this.layers[i]; const t = l.visible && l.raster.tiles.get(key); if (!t) continue; only = l; count++; if (count > 1) break; if (l.mode === 'normal' && l.opacity === 1 && !l.clip && isOpaque(t)) break; }
       if (!count) return out.fill(0);
       if (count === 1 && !only.clip && only.opacity === 1) {
-        const t = only.raster.tiles.get(key);
-        for (let i = 0; i < t.length; i += 4) {
+        const t = only.raster.tiles.get(key); const px = new Uint32Array(out.buffer, out.byteOffset, PX);
+        for (let i = 0, j = 0; j < PX; i += 4, j++) {
           const a = t[i + 3];
-          if (a === 0) { out[i] = out[i + 1] = out[i + 2] = out[i + 3] = 0; continue; }
-          const k = 255 / a;
-          out[i] = t[i] * k + 0.5; out[i + 1] = t[i + 1] * k + 0.5; out[i + 2] = t[i + 2] * k + 0.5; out[i + 3] = a * (255 / ONE) + 0.5;
+          if (a === ONE) { px[j] = BYTES[t[i]] | (BYTES[t[i + 1]] << 8) | (BYTES[t[i + 2]] << 16) | 0xff000000; continue; }
+          if (a === 0) { px[j] = 0; continue; }
+          const k = 255 / a; out[i] = t[i] * k; out[i + 1] = t[i + 1] * k; out[i + 2] = t[i + 2] * k; out[i + 3] = a * (255 / ONE);
         }
         return out;
       }
     }
-    const c = this.composite(key);
-    for (let i = 0; i < c.length; i += 4) {
-      const a = c[i + 3];
-      if (a <= 0) { out[i] = out[i + 1] = out[i + 2] = out[i + 3] = 0; continue; }
-      const k = a === 1 ? 255 : 255 / a;
-      out[i] = c[i] * k + 0.5; out[i + 1] = c[i + 1] * k + 0.5; out[i + 2] = c[i + 2] * k + 0.5; out[i + 3] = a * 255 + 0.5;
-    }
-    return out;
+    return toBytes(this.composite(key), out);
   }
 
   /** The merged picture as 8-bit straight RGBA. */
@@ -769,12 +800,23 @@ function turned(r, w, h, how) {
   for (const [key, tile] of r.tiles) {
     const tx = keyX(key) * TILE; const ty = keyY(key) * TILE; const n = Math.min(TILE, w - tx); const m = Math.min(TILE, h - ty);
     const bw = side ? m : n; const bh = side ? n : m; const buf = new Uint16Array(bw * bh * 4);
-    for (let y = 0; y < m; y++) for (let x = 0; x < n; x++) {
-      const [u, v] = how === 'h' ? [n - 1 - x, y] : how === 'v' ? [x, m - 1 - y] : how === 'cw' ? [m - 1 - y, x] : [y, n - 1 - x];
-      const i = (y * TILE + x) * 4; const o = (v * bw + u) * 4; buf[o] = tile[i]; buf[o + 1] = tile[i + 1]; buf[o + 2] = tile[i + 2]; buf[o + 3] = tile[i + 3];
-    }
+    // Where the first pixel goes, and how far apart neighbours end up
+    const [start, right, down] = { h: [n - 1, -1, bw], v: [(m - 1) * bw, 1, -bw], cw: [m - 1, bw, -1], ccw: [(n - 1) * bw, -bw, 1] }[how];
+    for (let y = 0; y < m; y++) for (let x = 0, i = y * TILE * 4, o = (start + y * down) * 4; x < n; x++, i += 4, o += right * 4) { buf[o] = tile[i]; buf[o + 1] = tile[i + 1]; buf[o + 2] = tile[i + 2]; buf[o + 3] = tile[i + 3]; }
     const [ox, oy] = how === 'h' ? [w - tx - n, ty] : how === 'v' ? [tx, h - ty - m] : how === 'cw' ? [h - ty - m, tx] : [ty, w - tx - n];
     out.paste(ox, oy, bw, bh, buf);
+  }
+  return out;
+}
+
+/** 0–32768 → 0–255 */
+const BYTES = new Uint8Array(ONE + 1).map((_, i) => Math.round(i * 255 / ONE));
+/** Premultiplied floats → 8-bit straight RGBA. */
+export function toBytes(c, out) {
+  const px = new Uint32Array(out.buffer, out.byteOffset, PX);
+  for (let i = 0, j = 0; j < PX; i += 4, j++) {
+    const a = c[i + 3]; if (a <= 0) { px[j] = 0; continue; } const k = a >= 1 ? 255 : 255 / a; const r = c[i] * k + 0.5; const g = c[i + 1] * k + 0.5; const b = c[i + 2] * k + 0.5;
+    px[j] = (r >= 255 ? 255 : r) | ((g >= 255 ? 255 : g) << 8) | ((b >= 255 ? 255 : b) << 16) | ((a >= 1 ? 255 : a * 255 + 0.5) << 24);
   }
   return out;
 }

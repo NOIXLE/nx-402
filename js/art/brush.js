@@ -369,6 +369,7 @@ export class Stroke {
     const x1 = Math.ceil(cx + reach) + 1; const y1 = Math.ceil(cy + reach) + 1;
     const [R, G, B, A] = target;
     const { lock, tex, mess, sel, texStep, texFlip, texSide } = this; const skin = !!(tex || blot); const texMask = texSide - 1; const texTop = 1 - this.texAmount; const texGain = this.texAmount / 255;
+    const simple = !lock && !sel && !skin; const grainy = !lock && !sel && tex && !blot; const keep1 = 1 - rate; const r1 = R * rate + 0.5; const g1 = G * rate + 0.5; const b1 = B * rate + 0.5; const a1 = A * rate + 0.5;
     this.mark(x0, y0, x1, y1);
     this.raster.forRect(x0, y0, x1, y1, true, (tile, tx, ty, ax, ay, bx, by) => {
       const sl = sel ? sel.tiles.get(tileKey(tx, ty)) : null; if (sel && !sl) return;
@@ -377,7 +378,25 @@ export class Stroke {
         if (dy2 >= reach2) continue;
         const span = Math.sqrt(reach2 - dy2);
         const xs = Math.max(ax, Math.ceil(cx - span - 0.5)); const xe = Math.min(bx, Math.floor(cx + span - 0.5) + 1);
-        let i = ((y - ty * TILE) * TILE + (xs - tx * TILE)) * 4; const texRow = tex ? ((y * texStep) & texMask) * texSide : 0; const blotRow = blot ? (y & (blotSide - 1)) * blotSide : 0;
+        let i = ((y - ty * TILE) * TILE + (xs - tx * TILE)) * 4;
+        if (simple) {
+          // Nothing to look up per pixel: the shortest possible loop, which big brushes need
+          if (lut) for (let x = xs; x < xe; x++, i += 4) { const dx = x + 0.5 - cx; const m = rate * lut[((dx * dx + dy2) * toLut) | 0]; const keep = 1 - m; tile[i] = tile[i] * keep + R * m + 0.5; tile[i + 1] = tile[i + 1] * keep + G * m + 0.5; tile[i + 2] = tile[i + 2] * keep + B * m + 0.5; tile[i + 3] = tile[i + 3] * keep + A * m + 0.5; }
+          else for (let x = xs; x < xe; x++, i += 4) {
+            const dx = x + 0.5 - cx; const d2 = dx * dx + dy2; if (d2 > inner2) { const e = reach - Math.sqrt(d2); if (e <= 0) continue; const m = e < 1 ? rate * e : rate; tile[i] += (R - tile[i]) * m + 0.5; tile[i + 1] += (G - tile[i + 1]) * m + 0.5; tile[i + 2] += (B - tile[i + 2]) * m + 0.5; tile[i + 3] += (A - tile[i + 3]) * m + 0.5; continue; }
+            tile[i] = tile[i] * keep1 + r1; tile[i + 1] = tile[i + 1] * keep1 + g1; tile[i + 2] = tile[i + 2] * keep1 + b1; tile[i + 3] = tile[i + 3] * keep1 + a1;
+          }
+          continue;
+        }
+        if (grainy) { // texture and nothing else
+          const row = ((y * texStep) & texMask) * texSide;
+          for (let x = xs; x < xe; x++, i += 4) {
+            const dx = x + 0.5 - cx; const d2 = dx * dx + dy2; let m = rate; if (lut) m *= lut[(d2 * toLut) | 0]; else if (d2 > inner2) { const e = reach - Math.sqrt(d2); if (e <= 0) continue; if (e < 1) m *= e; }
+            m *= texTop + texGain * (tex[row + ((x * texStep) & texMask)] ^ texFlip); const keep = 1 - m; tile[i] = tile[i] * keep + R * m + 0.5; tile[i + 1] = tile[i + 1] * keep + G * m + 0.5; tile[i + 2] = tile[i + 2] * keep + B * m + 0.5; tile[i + 3] = tile[i + 3] * keep + A * m + 0.5;
+          }
+          continue;
+        }
+        const texRow = tex ? ((y * texStep) & texMask) * texSide : 0; const blotRow = blot ? (y & (blotSide - 1)) * blotSide : 0;
         for (let x = xs; x < xe; x++, i += 4) {
           const dx = x + 0.5 - cx; const d2 = dx * dx + dy2;
           let m = rate;
@@ -414,13 +433,16 @@ export class Stroke {
     const { flat, tc, ts, lock, tex, blot, blotSide, ends, mess, sel } = this; const steep = Math.min(MESS.steep, Math.max(0.8, r * MESS.thin)); const hard = this.b.edge >= 4; const lut = hard ? null : luts[Math.max(0, this.b.edge | 0)];
     const reach = hard ? (blot ? Math.max(0.5, r * ends[0]) : r + 0.5 / flat) : r * REACH; const reach2 = reach * reach; const toLut = LUT_SIZE / reach2; if (r * flat < 0.5) rate *= Math.max(0.1, r * flat * 2);
     const ex = reach * Math.hypot(tc, ts * flat); const ey = reach * Math.hypot(ts, tc * flat); const x0 = Math.floor(cx - ex); const y0 = Math.floor(cy - ey); const x1 = Math.ceil(cx + ex) + 1; const y1 = Math.ceil(cy + ey) + 1;
+    // Each row only visits the ellipse; closer than `whole2` a hard tip is always full
+    const f2 = 1 / (flat * flat); const qa = tc * tc + ts * ts * f2; const qb = tc * ts * (1 - f2); const qc = ts * ts + tc * tc * f2; const whole2 = hard && !blot ? Math.max(0, r - 0.5 / flat) ** 2 : 0; const plain = !blot && !tex && !sel && !lock;
     this.mark(x0, y0, x1, y1);
     this.raster.forRect(x0, y0, x1, y1, true, (tile, tx, ty, ax, ay, bx, by) => {
       const sl = sel ? sel.tiles.get(tileKey(tx, ty)) : null; if (sel && !sl) return;
       for (let y = ay; y < by; y++) {
-        const dy = y + 0.5 - cy; let i = ((y - ty * TILE) * TILE + (ax - tx * TILE)) * 4;
-        for (let x = ax; x < bx; x++, i += 4) {
+        const dy = y + 0.5 - cy; const root = (qb * dy) ** 2 - qa * (qc * dy * dy - reach2); if (root < 0) continue; const mid = cx - (qb * dy) / qa - 0.5; const wide = Math.sqrt(root) / qa + 1; const xs = Math.max(ax, Math.floor(mid - wide)); const xe = Math.min(bx, Math.ceil(mid + wide) + 1); let i = ((y - ty * TILE) * TILE + (xs - tx * TILE)) * 4;
+        for (let x = xs; x < xe; x++, i += 4) {
           const dx = x + 0.5 - cx; const u = dx * tc + dy * ts; const v = (dy * tc - dx * ts) / flat; const d2 = u * u + v * v; if (d2 >= reach2) continue;
+          if (plain && (lut || d2 < whole2)) { const m = lut ? rate * lut[(d2 * toLut) | 0] : rate; const keep = 1 - m; tile[i] = tile[i] * keep + R * m + 0.5; tile[i + 1] = tile[i + 1] * keep + G * m + 0.5; tile[i + 2] = tile[i + 2] * keep + B * m + 0.5; tile[i + 3] = tile[i + 3] * keep + A * m + 0.5; continue; }
           let m = rate; const d = Math.sqrt(d2);
           if (lut) m *= lut[(d2 * toLut) | 0]; else if (d > 0 && !blot) { const edge = ((r - d) * d) / Math.sqrt(u * u + (v / flat) ** 2) + 0.5; if (edge <= 0) continue; if (edge < 1) m *= edge; }
           if (blot) { const k = (1 + shift(mess, blot[(y & (blotSide - 1)) * blotSide + (x & (blotSide - 1))] / 255) - d / r) * steep; if (k <= 0) continue; if (k < 1) m *= k; }
@@ -517,22 +539,17 @@ export class Stroke {
     });
   }
 
+  /** Average of each pixel's surroundings, in place; the border repeats. A whole row at a time, also downwards. */
   boxBlur(buf, w, h, rad) {
-    const n = rad * 2 + 1;
-    const line = new Float32Array(Math.max(w, h));
-    const pass = (start, step, count) => {
-      let sum = 0;
-      for (let i = 0; i < count; i++) line[i] = buf[start + i * step];
-      for (let i = -rad; i <= rad; i++) sum += line[Math.min(count - 1, Math.max(0, i))];
-      for (let i = 0; i < count; i++) {
-        buf[start + i * step] = sum / n;
-        sum += line[Math.min(count - 1, i + rad + 1)] - line[Math.max(0, i - rad)];
-      }
-    };
-    for (let c = 0; c < 4; c++) {
-      for (let y = 0; y < h; y++) pass(y * w * 4 + c, 4, w);
-      for (let x = 0; x < w; x++) pass(x * 4 + c, w * 4, h);
+    const W = w * 4; const k = 1 / (rad * 2 + 1); const line = new Float32Array(W); const sum = new Float64Array(W); const end = W - 4;
+    for (let y = 0; y < h; y++) {
+      const o = y * W; for (let i = 0; i < W; i++) line[i] = buf[o + i]; let r = 0; let g = 0; let b = 0; let a = 0;
+      for (let i = -rad; i <= rad; i++) { const q = Math.min(w - 1, Math.max(0, i)) * 4; r += line[q]; g += line[q + 1]; b += line[q + 2]; a += line[q + 3]; }
+      for (let i = 0; i < W; i += 4) { buf[o + i] = r * k; buf[o + i + 1] = g * k; buf[o + i + 2] = b * k; buf[o + i + 3] = a * k; let p = i + rad * 4 + 4; if (p > end) p = end; let q = i - rad * 4; if (q < 0) q = 0; r += line[p] - line[q]; g += line[p + 1] - line[q + 1]; b += line[p + 2] - line[q + 2]; a += line[p + 3] - line[q + 3]; }
     }
+    if (!this.old || this.old.length < W * h) this.old = new Float32Array(W * h); const { old } = this; old.set(buf.subarray(0, W * h));
+    for (let i = -rad; i <= rad; i++) { const o = Math.min(h - 1, Math.max(0, i)) * W; for (let x = 0; x < W; x++) sum[x] += old[o + x]; }
+    for (let y = 0; y < h; y++) { const o = y * W; const p = Math.min(h - 1, y + rad + 1) * W; const q = Math.max(0, y - rad) * W; for (let x = 0; x < W; x++) { const v = sum[x]; buf[o + x] = v * k; sum[x] = v + old[p + x] - old[q + x]; } }
   }
 }
 

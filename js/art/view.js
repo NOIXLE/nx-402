@@ -2,7 +2,7 @@
  * Two canvases: the picture, and a clear one on top for outlines and handles, so an
  * animated selection never redraws the picture.
  */
-import { TILE, keyX, keyY } from './tiles.js';
+import { TILE, tileKey, keyX, keyY } from './tiles.js';
 
 /** Transparency squares */
 const SQUARES = { checker: ['#ffffff', '#cccccc'], checkerDark: ['#4b4f57', '#3a3d44'] };
@@ -33,8 +33,20 @@ export class View {
     this.live = null;
   }
   /** Forgets unfinished work: someone else has just drawn the whole sheet. */
+  pending() { const out = [...this.queue, ...this.doc.dirty]; for (const b of this.ready.values()) out.push(...b.keys); return out; }
   drop() { this.queue.clear(); this.ready.clear(); this.doc.dirty.clear(); }
-  show() { for (const [key, data] of this.ready) this.sheetCtx.putImageData(data, keyX(key) * TILE, keyY(key) * TILE); this.ready.clear(); }
+  /** Puts the finished tiles on the sheet, in blocks of 4 × 4 where a block is complete. */
+  show() {
+    if (this.ready.size) this.fresh = true;
+    for (const { x, y, image, keys } of this.ready.values()) if (keys.size === 16) this.sheetCtx.putImageData(image, x, y); else for (const key of keys) this.sheetCtx.putImageData(image, x, y, keyX(key) * TILE - x, keyY(key) * TILE - y, TILE, TILE);
+    this.ready.clear();
+  }
+  /** Keeps a finished tile out of sight for now. */
+  keep(key) {
+    const bx = keyX(key) >> 2; const by = keyY(key) >> 2; const id = tileKey(bx, by); let b = this.ready.get(id); if (!b) { const image = new ImageData(TILE * 4, TILE * 4); this.ready.set(id, b = { x: bx * TILE * 4, y: by * TILE * 4, image, px: new Uint32Array(image.data.buffer), keys: new Set() }); }
+    this.doc.compositeRGBA8(key, this.tile.data); const px = (this.tilePx ||= new Uint32Array(this.tile.data.buffer)); const at = ((keyY(key) & 3) * TILE * 4 + (keyX(key) & 3)) * TILE;
+    for (let y = 0; y < TILE; y++) b.px.set(px.subarray(y * TILE, y * TILE + TILE), at + y * TILE * 4); b.keys.add(key);
+  }
 
   setDocument(doc) {
     this.doc = doc; this.queue.clear(); this.ready.clear(); this.live = null; this.source = this.sheet;
@@ -96,19 +108,22 @@ export class View {
 
   /** Recomposites changed tiles. With a budget (ms), a big redraw stops there and returns true: call it
    * again for the rest. Small changes, like a stroke, are always finished. A big one stays out of sight until
-   * it is complete, or until it has taken so long that seeing it arrive is better than waiting. */
+   * everything on screen is done, or until it has taken so long that seeing it arrive is better than waiting. */
   compose(budget = 0) {
-    const { doc, sheetCtx, tile, queue } = this; const put = (key) => { queue.delete(key); this.ready.delete(key); doc.compositeRGBA8(key, tile.data); sheetCtx.putImageData(tile, keyX(key) * TILE, keyY(key) * TILE); };
+    const { doc, sheetCtx, tile, queue } = this; const put = (key) => { queue.delete(key); this.fresh = true; this.ready.get(tileKey(keyX(key) >> 2, keyY(key) >> 2))?.keys.delete(key); doc.compositeRGBA8(key, tile.data); sheetCtx.putImageData(tile, keyX(key) * TILE, keyY(key) * TILE); };
     if (doc.dirty.size) { const now = doc.takeDirty(); if (budget && now.size > 96) { if (!queue.size) this.since = performance.now(); for (const key of now) queue.add(key); } else for (const key of now) put(key); } else if (queue.size) doc.memo.clear();
     if (!budget) this.show(); if (!queue.size) { this.show(); return false; } let keys = [...queue]; if (!budget) { keys.forEach(put); return false; }
     const m = this.matrix(); const w = this.canvas.clientWidth; const h = this.canvas.clientHeight; const reach = TILE * this.zoom; const far = (key) => { const x = keyX(key) * TILE + 32; const y = keyY(key) * TILE + 32; const px = m.a * x + m.c * y + m.e; const py = m.b * x + m.d * y + m.f; return (px < -reach || py < -reach || px > w + reach || py > h + reach ? 1e9 : 0) + (px - w / 2) ** 2 + (py - h / 2) ** 2; };
-    if (keys.length > 8) keys = keys.map((k) => [far(k), k]).sort((a, b) => a[0] - b[0]).map((k) => k[1]);
-    const end = performance.now() + budget; for (const key of keys) { queue.delete(key); const data = new ImageData(TILE, TILE); doc.compositeRGBA8(key, data.data); this.ready.set(key, data); if (performance.now() > end) break; }
-    if (!queue.size || performance.now() - this.since > 220) this.show(); return queue.size > 0;
+    keys = keys.map((k) => [far(k), k]); if (keys.length > 8) keys.sort((a, b) => a[0] - b[0]);
+    const end = performance.now() + budget; let hidden = false; let n = 0; for (const [d, key] of keys) { if (d >= 1e9 && !hidden) { hidden = true; this.show(); } queue.delete(key); this.keep(key); if ((++n & 7) === 0 && performance.now() > end) break; }
+    if (!queue.size || hidden || performance.now() - this.since > 500) this.show(); return queue.size > 0;
   }
 
-  render(budget = 0) {
-    const { doc, ctx } = this; let more = false; this.source = this.sheet; if (this.live) { if (budget) this.source = this.live(); else this.live(this.sheetCtx); } else more = this.compose(budget);
+  /** wait: nothing else moves, so frames without news can be left out. Then `idle` is true and the screen is as it was. */
+  render(budget = 0, wait = false) {
+    this.idle = false; const { doc, ctx } = this; let more = false; this.source = this.sheet; if (this.live) { if (budget) this.source = this.live(); else this.live(this.sheetCtx); } else more = this.compose(budget);
+    const look = this.live ? '' : [this.x, this.y, this.zoom, this.angle, this.flip, this.canvas.width, this.canvas.height, ...Object.values(this.insets), this.grid, this.surround, doc.guides?.back?.type, doc.guides?.back?.color].join();
+    if (wait && more && !this.fresh && look === this.look) { this.idle = true; return more; } this.look = look; this.fresh = false;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = this.surround;
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);

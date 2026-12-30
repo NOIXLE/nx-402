@@ -28,6 +28,8 @@ export class Raster {
     this.onTouch = null;
     /** Goes up with every change: tells the autosave what is new */
     this.version = 0;
+    /** Tiles changed in place since the last autosave (replaced ones are noticed by themselves) */
+    this.fresh = new Set();
   }
 
   static solid(width, height) {
@@ -41,13 +43,13 @@ export class Raster {
     const key = tileKey(tx, ty);
     let tile = this.tiles.get(key);
     if (this.onTouch) this.onTouch(key, tile);
-    this.version++;
+    this.version++; this.fresh.add(key);
     if (!tile) { tile = new Uint16Array(LEN); this.tiles.set(key, tile); } else if (tile === SOLID) { tile = SOLID.slice(); this.tiles.set(key, tile); }
     return tile;
   }
 
   /** An existing tile of a copy that is about to be changed in place, outside of any edit. */
-  mine(key) { let t = this.tiles.get(key); if (t === SOLID) this.tiles.set(key, t = SOLID.slice()); return t; }
+  mine(key) { this.fresh.add(key); let t = this.tiles.get(key); if (t === SOLID) this.tiles.set(key, t = SOLID.slice()); return t; }
 
   /** Calls fn(tile, tx, ty, x0, y0, x1, y1) for each tile that touches the rectangle; bounds are canvas px, exclusive end. */
   forRect(x0, y0, x1, y1, write, fn) {
@@ -140,15 +142,13 @@ export class Raster {
       const ox = keyX(key) * TILE; const oy = keyY(key) * TILE;
       if (ox >= x0 && oy >= y0 && ox + TILE <= x1 && oy + TILE <= y1) continue; // already covered
       if (tile === SOLID) { x0 = Math.min(x0, ox); y0 = Math.min(y0, oy); x1 = Math.max(x1, ox + TILE); y1 = Math.max(y1, oy + TILE); continue; }
-      for (let y = 0; y < TILE; y++) {
-        for (let x = 0; x < TILE; x++) {
-          if (!tile[(y * TILE + x) * 4 + 3]) continue;
-          if (ox + x < x0) x0 = ox + x;
-          if (ox + x >= x1) x1 = ox + x + 1;
-          if (oy + y < y0) y0 = oy + y;
-          if (oy + y >= y1) y1 = oy + y + 1;
-        }
-      }
+      // Only looks at the rows and columns that could make it bigger
+      const row = (y) => { for (let i = y * STRIDE + 3, e = i + STRIDE; i < e; i += 4) if (tile[i]) return true; return false; };
+      const column = (x) => { for (let i = x * 4 + 3; i < LEN; i += STRIDE) if (tile[i]) return true; return false; };
+      for (let y = 0; y < TILE && oy + y < y0; y++) if (row(y)) { y0 = oy + y; break; }
+      for (let y = TILE - 1; y >= 0 && oy + y >= y1; y--) if (row(y)) { y1 = oy + y + 1; break; }
+      for (let x = 0; x < TILE && ox + x < x0; x++) if (column(x)) { x0 = ox + x; break; }
+      for (let x = TILE - 1; x >= 0 && ox + x >= x1; x--) if (column(x)) { x1 = ox + x + 1; break; }
     }
     return x1 < 0 ? null : [x0, y0, Math.min(x1, this.width), Math.min(y1, this.height)];
   }
@@ -162,6 +162,20 @@ export class Raster {
       const t = this.writable(keyX(key), keyY(key));
       if (h < TILE) t.fill(0, Math.max(0, h) * TILE * 4);
       if (w < TILE) for (let y = 0; y < TILE; y++) t.fill(0, (y * TILE + Math.max(0, w)) * 4, (y + 1) * TILE * 4);
+    }
+    return this;
+  }
+
+  /** Puts the whole of `src` here with its corner at (dx, dy), replacing what is there. Goes from tile to tile, without a big copy in between. */
+  blit(src, dx, dy) {
+    const { width, height } = this; const even = !(dx & 63) && !(dy & 63);
+    for (const [key, from] of src.tiles) {
+      const sx = keyX(key) * TILE; const sy = keyY(key) * TILE; const w = Math.min(TILE, src.width - sx); const h = Math.min(TILE, src.height - sy); const x0 = Math.max(0, sx + dx); const y0 = Math.max(0, sy + dy); const x1 = Math.min(width, sx + dx + w); const y1 = Math.min(height, sy + dy + h); if (x0 >= x1 || y0 >= y1) continue;
+      if (even && x1 - x0 === TILE && y1 - y0 === TILE) { const k = tileKey(x0 >> SHIFT, y0 >> SHIFT); this.tiles.set(k, from === SOLID ? SOLID : from.slice()); this.version++; continue; }
+      for (let ty = y0 >> SHIFT; ty <= (y1 - 1) >> SHIFT; ty++) for (let tx = x0 >> SHIFT; tx <= (x1 - 1) >> SHIFT; tx++) {
+        const to = this.writable(tx, ty); const ox = tx * TILE; const oy = ty * TILE; const ax = Math.max(x0, ox); const n = (Math.min(x1, ox + TILE) - ax) * 4;
+        for (let y = Math.max(y0, oy), e = Math.min(y1, oy + TILE); y < e; y++) { const i = ((y - dy - sy) * TILE + ax - dx - sx) * 4; to.set(from.subarray(i, i + n), ((y - oy) * TILE + ax - ox) * 4); }
+      }
     }
     return this;
   }
@@ -183,6 +197,9 @@ export class Raster {
     return copy;
   }
 }
+
+/** True when nothing under this tile can show through. */
+export function isOpaque(tile) { if (tile === SOLID) return true; for (let i = 3; i < LEN; i += 4) if (tile[i] !== ONE) return false; return true; }
 
 /** How visible a masked pixel is (0–1). `i` is the pixel's index in the mask tile. */
 export const maskAt = (tile, i) => 1 - (tile[i + 3] - 0.3 * tile[i] - 0.59 * tile[i + 1] - 0.11 * tile[i + 2]) / ONE;

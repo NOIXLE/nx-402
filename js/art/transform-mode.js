@@ -48,11 +48,16 @@ class Transform {
   setKind(kind) { this.kind = kind; this.mesh = kind === 'mesh' ? this.mesh || meshFromQuad(this.quad) : null; this.preview(); this.panel(); }
 
   // --- Pixels ---
-  put(tiles) { this.moved = true; for (const it of this.items) { it.r.tiles = tiles(it); it.r.version++; } this.doc.dirtyAll(); }
+  put(tiles) { this.moved = true; for (const it of this.items) { it.r.tiles = tiles(it); it.r.version++; } this.mark(); }
+  /** Draws again what the pictures of the drag covered: the rest of the sheet was never touched. */
+  mark() {
+    const { doc, pictures } = this; if (!pictures || this.loose || doc.onMask) { doc.dirtyAll(); return; } this.spots ||= new Set();
+    for (const k of pictures.touched) this.spots.add(k); const b = pictures.reach(this.surface(), this.mesh ? 16 : this.bent() ? 12 : 1); if (b) for (const k of pictures.keys([b[0] - 24, b[1] - 24, b[2] + 24, b[3] + 24].map(Math.round))) this.spots.add(k); for (const k of this.spots) doc.dirty.add(k);
+  }
   /** Pictures of the stack for dragging. A mask has none: it is worked out in full each time. */
   get stage() {
     const { doc } = this; if (doc.onMask) return null; const pad = !this.mesh;
-    if (!this.pictures || this.pictures.of !== doc.layers || this.pictures.pad !== pad) { if (!this.moved) app.view.compose(); this.pictures = new Live({ doc, items: this.items, nodes: this.nodes, box: this.box, partial: !!this.sel, pad, sheet: this.moved ? null : app.view.sheet }); }
+    if (!this.pictures || this.pictures.of !== doc.layers || this.pictures.pad !== pad) { if (this.moved) this.loose = true; else app.view.compose(); this.pictures = new Live({ doc, items: this.items, nodes: this.nodes, box: this.box, partial: !!this.sel, pad, sheet: this.moved ? null : app.view.sheet }); }
     return this.pictures;
   }
   /** Draws the whole painting on g, or returns a quick picture of it for the screen. */
@@ -60,7 +65,7 @@ class Transform {
   /** Big photos take a while to work out: that waits until Apply, so every drag starts right away. */
   get big() { return this.items.reduce((n, { box: b }) => n + (b[2] - b[0]) * (b[3] - b[1]), 0) > 2e6; }
   /** From here on the screen follows the drag. */
-  hold() { clearTimeout(this.timer); if (this.live) return; this.live = true; if (!this.stage) return; this.moved = true; app.view.drop(); app.view.live = (g) => this.paint(g); }
+  hold() { clearTimeout(this.timer); if (this.live) return; this.live = true; if (!this.stage) return; this.moved = true; this.spots ||= new Set(); for (const k of app.view.pending()) this.spots.add(k); app.view.drop(); app.view.live = (g) => this.paint(g); }
   /** Shows the present shape at once, and works out the real pixels when things calm down. */
   preview() { this.touched = true; if (!this.stage) { this.settle(); return; } this.hold(); clearTimeout(this.timer); this.timer = setTimeout(() => { if (app.mode === this && !app.state.action && !this.big) this.settle(); }, 160); app.draw(); }
   settle() { clearTimeout(this.timer); this.live = false; if (app.view.live) { app.view.live(app.view.sheetCtx); app.view.live = null; } this.put((it) => { const r = it.base.clone(); this.render(r, this.lifted(it), this.quality === 'nearest' ? 'nearest' : 'linear'); return r.tiles; }); app.draw(); }
@@ -71,11 +76,15 @@ class Transform {
   apply() {
     const { doc } = this; if (this.live && this.touched && app.view.live) app.view.live(app.view.sheetCtx); this.close(); if (this.moved) this.put((it) => it.full);
     if (!this.touched) return false;
-    const { quality } = this; const moved = this.onlyMoved(); if (moved) { if (doc.shiftLayer(...moved, this.items.map((it) => it.r))) { doc.dirtyAll(); app.changed(); return true; } app.refresh(); return false; }
+    const { quality } = this; const moved = this.onlyMoved(); if (moved) { if (doc.shiftLayer(...moved, this.items.map((it) => it.r))) { this.mark(); app.changed(); return true; } app.refresh(); return false; }
     const outside = new Map(); const { width: W, height: H } = doc; const pts = this.mesh || this.quad; const leaves = pts.some(([x, y]) => x < 0 || y < 0 || x > W || y > H);
     doc.together(() => {
       for (const it of this.items) {
-        doc.beginPixels(it.r); if (this.sel) { for (const key of [...it.r.tiles.keys()]) if (this.sel.tiles.has(key)) it.r.writable(key % 4096, Math.floor(key / 4096)); cutOut(it.r, this.sel); } else for (const key of [...it.r.tiles.keys()]) it.r.writable(key % 4096, Math.floor(key / 4096)).fill(0);
+        if (!this.sel) {
+          let out; if (it.layer && (leaves || it.wide)) { const big = new Raster(W * 3, H * 3); this.render(big, this.lifted(it), quality, W, H); const s = doc.split(big); out = s.raster; outside.set(it.layer.id, s.beyond); } else { out = new Raster(W, H); this.render(out, this.lifted(it), quality); out.prune(); }
+          doc.replacePixels(it.r, out.tiles); continue;
+        }
+        doc.beginPixels(it.r); { for (const key of [...it.r.tiles.keys()]) if (this.sel.tiles.has(key)) it.r.writable(key % 4096, Math.floor(key / 4096)); cutOut(it.r, this.sel); }
         // What ends up outside the canvas is kept, so it can come back
         if (it.layer && (leaves || it.wide)) { const big = new Raster(W * 3, H * 3); this.render(big, this.lifted(it), quality, W, H); const s = doc.split(big); doc.stampOver(it.r, s.raster); outside.set(it.layer.id, s.beyond); } else this.render(it.r, this.lifted(it), quality);
         doc.endPixels();
@@ -90,7 +99,7 @@ class Transform {
         if (this.sel) { const s = new Raster(doc.width, doc.height); this.render(s, lift(this.sel, this.box), 'linear'); s.trim().prune(); doc.selection = s.tiles.size ? s : null; }
       });
     });
-    doc.dirtyAll(); app.changed(); return true;
+    this.mark(); app.changed(); return true;
   }
   cancel() {
     if (this.moved && this.pictures) { this.quad = this.start; if (this.mesh) this.mesh = meshFromQuad(this.quad); app.view.drop(); this.paint(app.view.sheetCtx); }

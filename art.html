@@ -119,7 +119,7 @@
         <label class="check" id="collageRow" title="With the Arrange tool, the piece you grab comes to the front" hidden><input type="checkbox" id="isCollage" /> Collage folder</label>
         <div class="layer-tools">
           <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="addLayer"  type="button" title="New layer" aria-label="New layer"><span class="material-symbols-outlined icon-sm">add</span></button>
-          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="addFolder"  type="button" title="New folder" aria-label="New folder"><span class="material-symbols-outlined icon-sm">create_new_folder</span></button>
+          <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="addFolder"  type="button" title="New folder. With several layers picked, they go inside" aria-label="New folder"><span class="material-symbols-outlined icon-sm">create_new_folder</span></button>
           <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="addMask"  type="button" title="Add mask" aria-label="Add mask"><span class="material-symbols-outlined icon-sm">texture</span></button>
           <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="addAdjust"  type="button" title="New adjustment layer" aria-label="New adjustment layer"><span class="material-symbols-outlined icon-sm">contrast</span></button>
           <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="effects"  type="button" title="Layer effects" aria-label="Layer effects"><span class="material-symbols-outlined icon-sm">tune</span></button>
@@ -155,7 +155,7 @@
       </form>
     </dialog>
     <dialog class="art-dialog" id="askDialog" aria-labelledby="askTitle">
-      <form method="dialog"><h2 id="askTitle"></h2><p id="askText"></p><div class="dialog-actions"><button class="btn" value="cancel">Cancel</button><button class="btn btn-primary" value="ok" id="askYes"></button></div></form>
+      <form method="dialog"><h2 id="askTitle"></h2><p id="askText"></p><div class="dialog-actions"><button class="btn" value="cancel">Cancel</button><button class="btn" value="no" id="askNo" hidden></button><button class="btn btn-primary" value="ok" id="askYes"></button></div></form>
     </dialog>
     <dialog class="art-dialog keys-dialog" id="keysDialog" aria-label="Keyboard shortcuts">
       <form method="dialog"><h2>Keyboard shortcuts</h2><button class="btn btn-ghost btn-icon btn-icon-xs" value="cancel" aria-label="Close" title="Close"><span class="material-symbols-outlined icon-sm">close</span></button></form>

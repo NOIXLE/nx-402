@@ -1,5 +1,5 @@
 /* Saves every open painting in this browser (IndexedDB), writing only what changed. */
-import { Raster, TILE, SOLID } from './tiles.js';
+import { Raster, TILE, SOLID, keyX, keyY } from './tiles.js';
 import { ArtDocument } from './document.js';
 
 const DB = 'nx-402-paint';
@@ -25,27 +25,40 @@ async function run(store, mode, fn) {
   } finally { db.close(); }
 }
 
-function pack(raster) {
-  const solid = Uint32Array.from([...raster.tiles.keys()].filter((k) => raster.tiles.get(k) === SOLID)); const keys = Uint32Array.from([...raster.tiles.keys()].filter((k) => raster.tiles.get(k) !== SOLID)); const data = new Uint16Array(keys.length * LEN);
-  keys.forEach((key, i) => data.set(raster.tiles.get(key), i * LEN));
-  return { keys, data, solid };
+/** Rasters are stored in squares of 8 × 8 tiles, so a stroke only writes the squares it went through. */
+const squareOf = (key) => (keyY(key) >> 3) * 512 + (keyX(key) >> 3);
+/** What has to be written: { head, parts: [[square, row]], gone: [square], squares }. `old`: what is on disk already. */
+function pack(raster, old, fresh) {
+  const solid = []; const squares = new Map(); const changed = new Set();
+  for (const [key, t] of raster.tiles) { if (t === SOLID) solid.push(key); else { const q = squareOf(key); if (!squares.has(q)) squares.set(q, []); squares.get(q).push(key); } if (!old?.squares || old.tiles.get(key) !== t || fresh.has(key)) changed.add(squareOf(key)); }
+  if (old?.squares) for (const key of old.tiles.keys()) if (!raster.tiles.has(key)) changed.add(squareOf(key));
+  const parts = []; for (const q of changed) { const keys = squares.get(q); if (!keys) continue; const data = new Uint16Array(keys.length * LEN); keys.forEach((key, i) => data.set(raster.tiles.get(key), i * LEN)); parts.push([q, { keys: Uint32Array.from(keys), data }]); }
+  return { head: { solid: Uint32Array.from(solid), squares: Uint32Array.from(squares.keys()) }, parts, gone: [...(old?.squares || [])].filter((q) => !squares.has(q)), squares: new Set(squares.keys()) };
 }
-function unpack(row, w, h) { const r = new Raster(w, h); if (row) row.keys.forEach((key, i) => r.tiles.set(key, row.data.slice(i * LEN, (i + 1) * LEN))); row?.solid?.forEach((key) => r.tiles.set(key, SOLID)); return r; }
+/** Also reads paintings of earlier versions, with all the tiles in one row. */
+function unpack(row, w, h, part = () => null) { const r = new Raster(w, h); const add = (p) => p?.keys?.forEach((key, i) => r.tiles.set(key, p.data.slice(i * LEN, (i + 1) * LEN))); add(row); row?.squares?.forEach((q) => add(part(q))); row?.solid?.forEach((key) => r.tiles.set(key, SOLID)); return r; }
 
-/** What is already on disk: tab id → Map(row name → [raster, version]) */
+/** What is already on disk: tab id → Map(row name → { raster, version, tiles, squares }) */
 const written = new Map();
 
 /** Writes one painting. List and pixels go in one transaction, so a crash never leaves half a painting. */
 export async function saveTab(tab) {
-  const { doc, id } = tab; const seen = written.get(id) || new Map(); const now = new Map(); const rows = [];
-  const add = (name, raster) => { if (!raster) return; const old = seen.get(name); now.set(name, [raster, raster.version]); if (!old || old[0] !== raster || old[1] !== raster.version) rows.push([name, pack(raster)]); };
+  const { doc, id } = tab; const seen = written.get(id) || new Map(); const now = new Map(); const rows = []; const parts = []; const gone = []; const taken = [];
+  const add = (name, raster) => {
+    if (!raster) return; const old = seen.get(name); if (old && old.raster === raster && old.version === raster.version) { now.set(name, old); return; }
+    const { fresh } = raster; raster.fresh = new Set(); taken.push([raster, fresh]); const p = pack(raster, old?.raster === raster ? old : old && { ...old, tiles: new Map() }, fresh);
+    now.set(name, { raster, version: raster.version, tiles: new Map(raster.tiles), squares: p.squares }); rows.push([name, p.head]); for (const [q, row] of p.parts) parts.push([`${name}#${q}`, row]); for (const q of p.gone) gone.push(`${name}#${q}`);
+  };
   for (const l of doc.layers) { add(`p${l.id}`, l.raster); add(`m${l.id}`, l.mask); add(`o${l.id}`, l.beyond); }
   add('sel', doc.selection);
   const meta = {
-    version: 2, name: tab.name, handle: tab.handle || null, film: tab.film || null, deep: !!doc.deep, width: doc.width, height: doc.height, activeId: doc.activeId, nextId: doc.nextId, onMask: doc.onMask, guides: doc.guides || null, selected: !!doc.selection,
+    version: 2, name: tab.name, handle: tab.handle || null, stamp: tab.stamp || 0, modified: tab.saved !== doc.rev, film: tab.film || null, deep: !!doc.deep, width: doc.width, height: doc.height, activeId: doc.activeId, nextId: doc.nextId, onMask: doc.onMask, guides: doc.guides || null, selected: !!doc.selection,
     layers: doc.layers.map(({ raster, mask, beyond, ...rest }) => ({ ...rest, hasMask: !!mask, hasBeyond: !!beyond }))
   };
-  await run(DOCS, 'readwrite', (s) => { s.put(meta, [id, 'meta']); for (const [name, row] of rows) s.put(row, [id, name]); for (const name of seen.keys()) if (!now.has(name)) s.delete([id, name]); });
+  // One square after another, so the pen never waits for a big painting. It is still a single transaction
+  try {
+    await run(DOCS, 'readwrite', (s) => { s.put(meta, [id, 'meta']); for (const [name, row] of rows) s.put(row, [id, name]); for (const name of gone) s.delete([id, name]); for (const name of seen.keys()) if (!now.has(name)) s.delete(IDBKeyRange.bound([id, name], [id, `${name}#\uffff`])); const next = () => { const p = parts.pop(); if (p) s.put(p[1], [id, p[0]]).onsuccess = next; }; next(); });
+  } catch (err) { for (const [raster, fresh] of taken) for (const key of fresh) raster.fresh.add(key); throw err; }
   written.set(id, now);
 }
 export const saveSession = (tabs, active) => run(DOCS, 'readwrite', (s) => s.put({ tabs, active }, 'session'));
@@ -58,7 +71,7 @@ export async function dropTab(id) { await dropFrames(id); await run(DOCS, 'readw
 
 function build(meta, rows, id = null) {
   const doc = new ArtDocument(meta.width, meta.height, { empty: true }); const now = new Map();
-  const get = (name, k = 1) => { const r = unpack(rows.get(name), meta.width * k, meta.height * k); now.set(name, [r, r.version]); return r; };
+  const get = (name, k = 1) => { const row = rows.get(name); const r = unpack(row, meta.width * k, meta.height * k, (q) => rows.get(`${name}#${q}`)); now.set(name, { raster: r, version: r.version, tiles: new Map(r.tiles), squares: row?.squares ? new Set(row.squares) : null }); return r; };
   doc.layers = meta.layers.map(({ hasMask, hasBeyond, ...l }) => ({ kind: 'layer', parent: 0, mask: null, maskOn: true, fx: null, text: null, open: true, collage: false, ...l, raster: l.kind === 'folder' ? null : get(`p${l.id}`), ...(hasMask ? { mask: get(`m${l.id}`) } : {}), beyond: hasBeyond ? get(`o${l.id}`, 3) : null }));
   doc.activeId = meta.activeId; doc.nextId = meta.nextId; doc.onMask = !!meta.onMask; doc.guides = meta.guides || undefined; doc.deep = !!meta.deep;
   if (meta.selected) doc.selection = get('sel');
@@ -76,7 +89,7 @@ async function readAll(store, range) {
 export async function loadSession() {
   const s = await run(DOCS, 'readonly', (st) => st.get('session')); const tabs = []; let lost = 0;
   for (const id of s?.tabs || []) {
-    try { const rows = await readAll(DOCS, IDBKeyRange.bound([id], [id, []])); const meta = rows.get('meta'); if (!meta) { lost++; continue; } tabs.push({ id, name: meta.name, handle: meta.handle || null, film: meta.film || null, doc: build(meta, rows, id) }); } catch (err) { lost++; console.error('[Paint] could not read a painting', err); }
+    try { const rows = await readAll(DOCS, IDBKeyRange.bound([id], [id, []])); const meta = rows.get('meta'); if (!meta) { lost++; continue; } tabs.push({ id, name: meta.name, handle: meta.handle || null, stamp: meta.stamp || 0, saved: meta.modified === false ? 0 : -1, film: meta.film || null, doc: build(meta, rows, id) }); } catch (err) { lost++; console.error('[Paint] could not read a painting', err); }
   }
   if (!s) {
     // First start with tabs: bring over the painting of the earlier version

@@ -101,6 +101,19 @@ const sc = [0, 0, 0];
  * @param {boolean} keepAlpha paint only where dst already has pixels (clipping groups)
  */
 export function blendBuffer(dst, src, count, mode, opacity, keepAlpha = false) {
+  // The three most common ones, written out: the same sums with the divisions cancelled
+  if (mode === 'normal' || mode === 'multiply' || mode === 'screen') {
+    const multiply = mode === 'multiply'; const screen = mode === 'screen';
+    for (let i = 0, end = count * 4; i < end; i += 4) {
+      const as = src[i + 3] * opacity; if (as <= 0) continue; const ab = dst[i + 3]; if (keepAlpha && ab <= 0) continue;
+      const r = src[i] * opacity; const g = src[i + 1] * opacity; const b = src[i + 2] * opacity;
+      if (multiply) { const k = keepAlpha ? 0 : 1 - ab; const keep = 1 - as; dst[i] = dst[i] * (keep + r) + r * k; dst[i + 1] = dst[i + 1] * (keep + g) + g * k; dst[i + 2] = dst[i + 2] * (keep + b) + b * k; } else {
+        const k = keepAlpha ? ab : 1; if (screen) { dst[i] = dst[i] * (1 - r) + r * k; dst[i + 1] = dst[i + 1] * (1 - g) + g * k; dst[i + 2] = dst[i + 2] * (1 - b) + b * k; } else { const keep = 1 - as; dst[i] = dst[i] * keep + r * k; dst[i + 1] = dst[i + 1] * keep + g * k; dst[i + 2] = dst[i + 2] * keep + b * k; }
+      }
+      if (!keepAlpha) dst[i + 3] = as + ab - as * ab;
+    }
+    return;
+  }
   const f = separable[mode];
   const g = special[mode];
   const h = whole[mode];
