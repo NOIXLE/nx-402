@@ -1,6 +1,6 @@
-# Scrap Studio
+# NX-402
 
-Paper-tear cutout & collage studio that runs entirely in the browser. Lasso any part of a photo to get a torn-paper cutout, then arrange the cutouts on a canvas and export a transparent PNG.
+Painting and paper-tear collage studio that runs entirely in the browser. Paint with layers and pressure-sensitive brushes, or lasso any part of a photo to get a torn-paper cutout, then arrange the cutouts on a canvas and export a transparent PNG.
 
 - **Installable PWA**: desktop (Chrome/Edge), Android and iOS (Safari → Share → *Add to Home Screen*)
 - **Works offline** after the first visit
@@ -30,7 +30,7 @@ Paper-tear cutout & collage studio that runs entirely in the browser. Lasso any 
 
 Resizing the canvas keeps your composition centered.
 
-When installed on desktop you can also right-click an image in your file manager → *Open with → Scrap Studio*.
+When installed on desktop you can also right-click an image in your file manager → *Open with → NX-402*.
 
 ## Run locally
 
@@ -78,7 +78,7 @@ There are two separate caches.
 - **Clear cache** (in the history panel) deletes everything after a confirmation.
 - Sessions saved by the old single-file version are migrated automatically on first load.
 
-> GitHub Pages serves all your repos from the same origin (`<you>.github.io`). Every cache and storage key here is prefixed with `scrap-studio` / `ScrapStudio`, so it won't collide with your other projects.
+> GitHub Pages serves all your repos from the same origin (`<you>.github.io`). Every cache and storage key here is prefixed with `nx-402`, so it won't collide with your other projects.
 
 ## Project structure
 
@@ -113,7 +113,7 @@ js/
   pwa.js                SW registration, update prompt, install button
 icons/                  App icons (SVG + PNG, maskable, Apple touch)
 tools/
-  generate-icons.mjs    Regenerates the PNG icons (no dependencies)
+  generate-icons.mjs    Generates the SVG and PNG icons (no dependencies)
   verify-precache.mjs   Checks sw.js lists every app file (also runs in CI)
 .github/workflows/
   deploy.yml            Builds & deploys to GitHub Pages
@@ -123,7 +123,7 @@ tools/
 
 - **Adding a file** (new JS module, CSS or icon): add it to `PRECACHE` in `sw.js`, otherwise it won't be available offline. `npm run verify` checks this, and the deploy fails if the list is out of date.
 - **Adding an icon** (Material Symbols): the font is loaded as a subset containing only the icons the app uses. Add the new icon's name to `icon_names=` in the font `<link>` in `index.html`, keeping the list in **alphabetical order**.
-- **Changing the logo**: edit `icons/icon.svg` and the shapes in `tools/generate-icons.mjs`, then run `npm run icons`.
+- **Changing the logo**: edit the letters and colors in `tools/generate-icons.mjs`, then run `npm run icons` (it writes `icons/icon.svg` and the PNGs).
 - `CACHE_VERSION` in `sw.js` only needs a bump if you deploy without the workflow and want to force a cache refresh.
 
 ## Paint (in progress)

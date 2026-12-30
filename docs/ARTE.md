@@ -1,6 +1,6 @@
-# Plan: de Scrap Studio a un programa de arte completo
+# Plan: NX-402, un programa de arte completo
 
-Objetivo: un programa propio, **con otro nombre (por definir)**, con toda la suite de PaintTool SAI 2 y el collage como uno de sus módulos. Scrap Studio evoluciona hacia ese programa y conserva su filosofía de estilo; no es el nombre ni el límite del producto final.
+Objetivo: un programa propio, **NX-402**, con toda la suite de PaintTool SAI 2 y el collage como uno de sus módulos. Nació como un estudio de collage y conserva su filosofía de estilo.
 
 ## 0. Estado (2026-12-27, rama `art-studio`)
 
@@ -44,7 +44,7 @@ Límites conocidos: en otros programas, el texto y los efectos del PSD son píxe
 
 | Tema | Propuesta | Por qué |
 | --- | --- | --- |
-| Base | Partir del código de Scrap Studio: PWA, sin conexión, JavaScript sin compilación | Ya tenemos guardado, deshacer, zoom, instalación y collage |
+| Base | Partir del código del estudio de collage original: PWA, sin conexión, JavaScript sin compilación | Ya tenemos guardado, deshacer, zoom, instalación y collage |
 | Motor de pintura | Propio, a 16 bits por canal (hoy en el hilo principal, sin DOM, listo para pasar a un Worker) | SAI 1 anuncia canales ARGB de 16 bits. Medido en este equipo: alcanza (sección 5) |
 | Pantalla | Hoy: capas unidas en JavaScript por mosaicos y mostradas con Canvas 2D. WebGL2 o un Worker sólo si las medidas lo piden | Se puede probar contra SAI2 sin navegador, y por ahora cabe en el tiempo de cada cuadro |
 | Collage | Un **tipo de capa** dentro del mismo documento | Se puede pintar encima y debajo de un collage, y recortar cualquier capa pintada como papel rasgado |

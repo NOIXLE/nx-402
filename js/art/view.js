@@ -17,7 +17,7 @@ export class View {
     this.zoom = 1; this.angle = 0; this.flip = false;
     this.insets = { left: 0, right: 0, top: 0, bottom: 0 };
     this.dpr = 1;
-    this.surround = '#0e0e10';
+    this.surround = '#1c222c';
     this.grid = 0;
     /** Tiles still to be redrawn */
     this.queue = new Set();

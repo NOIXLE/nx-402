@@ -90,7 +90,7 @@ export function applyTheme(theme) {
   const t = theme === 'light' ? 'light' : 'dark';
   els.html.dataset.theme = t;
   els.themeIcon.textContent = t === 'dark' ? 'light_mode' : 'dark_mode';
-  if (els.themeColorMeta) els.themeColorMeta.content = t === 'dark' ? '#0e0e10' : '#f5f5f7';
+  if (els.themeColorMeta) els.themeColorMeta.content = t === 'dark' ? '#1c222c' : '#f5f5f7';
 }
 
 // --- Settings (localStorage) ---

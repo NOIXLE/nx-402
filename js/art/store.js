@@ -2,7 +2,7 @@
 import { Raster, TILE } from './tiles.js';
 import { ArtDocument } from './document.js';
 
-const DB = 'art-studio';
+const DB = 'nx-402-paint';
 const OLD = 'painting'; // single painting of the first version: only read, never deleted
 const DOCS = 'docs';
 const ASSETS = 'assets'; // the user's own shapes and textures

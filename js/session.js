@@ -135,7 +135,7 @@ async function migrateLegacySession() {
     storage.deleteLegacyDB();
     return meta;
   } catch (err) {
-    console.warn('[Scrap Studio] Could not migrate the previous session', err);
+    console.warn('[NX-402] Could not migrate the previous session', err);
     return null;
   }
 }
@@ -196,7 +196,7 @@ export async function restoreSession() {
     }
     return restoredAny;
   } catch (err) {
-    console.warn('[Scrap Studio] Could not restore the session', err);
+    console.warn('[NX-402] Could not restore the session', err);
     return false;
   } finally {
     state.restored = true;

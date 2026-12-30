@@ -3,7 +3,7 @@
  */
 import { $, el, icon, app } from './app.js';
 
-const STORE = 'artStudio.keys.v1';
+const STORE = 'nx-402.keys.v1';
 
 /** id → [label, group]. Tools are added at start (see registerTools). */
 export const COMMANDS = {

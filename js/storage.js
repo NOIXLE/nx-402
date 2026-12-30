@@ -4,14 +4,14 @@
 //  - Session metadata → IndexedDB "meta" store (small JSON, rewritten on every save)
 // Saving the session is cheap: photos are never re-encoded or copied again.
 
-const DB_NAME = 'ScrapStudio';
+const DB_NAME = 'nx-402-collage';
 const DB_VERSION = 1;
 const ASSETS = 'assets';
 const META = 'meta';
 const SESSION_KEY = 'session';
 
 const LEGACY_DB_NAME = 'ScrapStudioCacheDB_v2';
-export const SETTINGS_KEY = 'scrapStudio.settings.v2';
+export const SETTINGS_KEY = 'nx-402.settings.v2';
 
 let dbPromise = null;
 

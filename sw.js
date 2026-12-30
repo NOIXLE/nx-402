@@ -1,4 +1,4 @@
-/* Scrap Studio: service worker
+/* NX-402: service worker
  *
  * Two modes:
  *  - Deployed by GitHub Actions: the workflow replaces BUILD_ID with the commit.
@@ -15,7 +15,8 @@ const CACHE_VERSION = '2.10.0';
 const BUILD_ID = 'dev';
 const IS_DEV = BUILD_ID === 'dev';
 
-const PREFIX = 'scrap-studio-';
+const PREFIX = 'nx-402-';
+const OLD_PREFIX = 'scrap-studio-'; // the app's former name: its caches are deleted on activate
 const SHELL_CACHE = `${PREFIX}shell-${CACHE_VERSION}-${BUILD_ID}`;
 const FONT_CACHE = `${PREFIX}fonts-v1`;
 
@@ -147,7 +148,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
     await Promise.all(keys
-      .filter((key) => key.startsWith(PREFIX) && key !== SHELL_CACHE && key !== FONT_CACHE)
+      .filter((key) => (key.startsWith(PREFIX) || key.startsWith(OLD_PREFIX)) && key !== SHELL_CACHE && key !== FONT_CACHE)
       .map((key) => caches.delete(key)));
     await self.clients.claim();
   })());

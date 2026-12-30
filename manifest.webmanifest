@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Scrap Studio — Paper Cutout Studio",
-  "short_name": "Scrap Studio",
+  "name": "NX-402",
+  "short_name": "NX-402",
   "description": "Paint with pressure-sensitive brushes and layers, and build torn-paper collages. Works offline.",
   "lang": "en",
   "dir": "ltr",
@@ -9,8 +9,8 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0e0e10",
-  "theme_color": "#0e0e10",
+  "background_color": "#1c222c",
+  "theme_color": "#1c222c",
   "categories": ["graphics", "photo", "productivity"],
   "icons": [
     { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },

@@ -55,7 +55,7 @@ function registerServiceWorker() {
         reg.update().catch(() => {});
       });
     } catch (err) {
-      console.warn('[Scrap Studio] Service worker registration failed', err);
+      console.warn('[NX-402] Service worker registration failed', err);
     }
   };
 
@@ -81,7 +81,7 @@ function setupInstallPrompt() {
   window.addEventListener('appinstalled', () => {
     deferred = null;
     els.btnInstallApp.classList.add('hidden-section');
-    showToast('Scrap Studio installed', 'success');
+    showToast('NX-402 installed', 'success');
   });
 }
 
@@ -98,7 +98,7 @@ function setupConnectivity() {
   });
 }
 
-// --- "Open with Scrap Studio" from the OS (installed desktop PWA) ---
+// --- "Open with NX-402" from the OS (installed desktop PWA) ---
 export function setupLaunchQueue(onFiles) {
   if (!('launchQueue' in window)) return;
   window.launchQueue.setConsumer(async (params) => {

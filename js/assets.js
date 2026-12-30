@@ -17,7 +17,7 @@ export function reportStorageError(err) {
       showToast('Storage is full: free up space with “Clear cache”', 'error', { duration: 5000 });
     }
   } else {
-    console.warn('[Scrap Studio] Storage error', err);
+    console.warn('[NX-402] Storage error', err);
   }
 }
 

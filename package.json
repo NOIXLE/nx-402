@@ -1,8 +1,8 @@
 {
-  "name": "scrap-studio",
+  "name": "nx-402",
   "version": "2.10.0",
   "private": true,
-  "description": "Paper-tear cutout & collage studio. Installable, offline-first PWA with no build step.",
+  "description": "Painting and paper-tear collage studio. Installable, offline-first PWA with no build step.",
   "type": "module",
   "scripts": {
     "start": "npx --yes serve -l 8080 .",

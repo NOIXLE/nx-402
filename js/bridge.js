@@ -24,8 +24,8 @@ async function pieceOf(layer) {
 
 function shareControls() {
   let now = { undo: false, redo: false };
-  window.scrapBoard = { undo, redo, state: () => now };
-  const shell = () => window.parent.artStudio?.app;
+  window.nx402Board = { undo, redo, state: () => now };
+  const shell = () => window.parent.nx402?.app;
   window.addEventListener('undo-state', (e) => { now = e.detail; shell()?.boardChanged?.(); });
   // Keys the board has no use for, like changing tabs, go to the window
   window.addEventListener('keydown', (e) => {
@@ -37,6 +37,9 @@ function shareControls() {
 export function initBridge() {
   if (!inside) return;
   shareControls();
+  // The window around the board already shows the app's name
+  const title = document.querySelector('.topbar .brand-title');
+  if (title) title.textContent = 'Collage board';
   const link = document.querySelector('a.mode-btn[href="art.html"]');
   if (!link) return;
   const btn = document.createElement('button');

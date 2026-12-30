@@ -192,7 +192,7 @@ async function init() {
     showToast('Session restored', 'info');
   }
 
-  // Images opened via "Open with… Scrap Studio" (installed desktop PWA)
+  // Images opened via "Open with… NX-402" (installed desktop PWA)
   setupLaunchQueue((files) => {
     const images = files.filter(isImageFile);
     if (!images.length) return;
