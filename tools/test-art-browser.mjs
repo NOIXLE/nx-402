@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Drives the Paint page in headless Chrome/Chromium with a simulated pen. Windows, Linux and macOS.
-//   node tools/test-art-browser.mjs [folder for screenshots] [basics | tools | panel | retouch | photo | extras | ui | speed]
+//   node tools/test-art-browser.mjs [folder for screenshots] [basics | tools | panel | retouch | photo | extras | ui | layers | speed]
 // Without the last word every part runs, one after the other. Parts are independent, so they can run at the
 // same time; run speed on its own, or the others slow it down.
 // Set CHROME to the browser's path if it isn't found. Uses a throwaway profile.
@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = process.argv[2]; const PART = process.argv[3] || 'all';
-const PARTS = ['basics', 'tools', 'panel', 'retouch', 'photo', 'extras', 'ui', 'speed'];
+const PARTS = ['basics', 'tools', 'panel', 'retouch', 'photo', 'extras', 'ui', 'layers', 'speed'];
 if (PART !== 'all' && !PARTS.includes(PART)) { console.error(`Unknown part. Use one of: ${PARTS.join(', ')}`); process.exit(1); }
 const on = (p) => PART === 'all' || PART === p;
 const find = () => {
@@ -69,7 +69,7 @@ try {
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
   await open();
   if (on('basics')) {
-  ok(await ev('return A.doc.layers.length===1 && A.doc.width===1800'), 'opens with a blank painting');
+  ok(await ev('return A.doc.layers.length===1 && A.doc.width===1800') && await color(5, 5) === '255,255,255,255', 'opens with a blank white painting'); await ev('A.doc.clear(); A.doc.undoStack.length=0; A.app.changed()');
 
   // Tools, pressure, colour
   await key('n'); await ev("A.state.tools[0].brush.size=60; A.state.fg=[.1,.3,.8]; A.state.stabilizer=3");
@@ -273,6 +273,61 @@ try {
   // One pen tap in the board, right after a stroke, counts once
   const spot = await ev("const f=document.querySelector('.board-frame'); const o=f.getBoundingClientRect(); const c=f.contentDocument.getElementById('chkAutoCopy'); const r=(c.closest('label')||c).getBoundingClientRect(); return [o.left+r.right-20,o.top+r.top+r.height/2]"); const auto = () => board("return document.getElementById('chkAutoCopy').checked"); const was = await auto(); await stroke(line(300, 400, 500, 500)); await click(...spot); ok(await auto() === !was, 'one tap in the board counts once');
   }
+  if (on('layers')) {
+    const rows = () => ev("return [...document.querySelectorAll('.layer')].map(r=>r.querySelector('b').textContent+(r.classList.contains('chosen')?'*':'')).join()");
+    const row = async (name, o) => { const [x, y] = await ev("const r=[...document.querySelectorAll('.layer')].find(q=>q.querySelector('b').textContent===" + JSON.stringify(name) + ").querySelector('.layer-text').getBoundingClientRect(); return [r.left+r.width/2,r.top+r.height/2]"); await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1, ...o }); await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1, ...o }); await sleep(480); };
+    const make = async (name) => { await ev("A.app.openTab({name:" + JSON.stringify(name) + ",width:900,height:700,prepare:d=>{ const fill=(l,x,y,w,h,c)=>{ const b=new Uint8ClampedArray(w*h*4); for(let i=0;i<b.length;i+=4) b.set(c,i); l.raster.putRGBA8(b,w,h,x,y); }; d.layers[0].name='Back'; fill(d.layers[0],0,0,900,700,[240,240,240,255]); for (const [n,x,c] of [['A',100,[220,40,40,255]],['B',300,[40,180,60,255]],['C',500,[40,80,220,255]]]) { const l=d.addLayer({name:n}); fill(l,x,200,120,120,c); } d.undoStack.length=0; }}); A.app.refresh()"); await sleep(400); };
+    const shown = (x, y) => ev("const c=document.createElement('canvas'); c.width=c.height=1; const g=c.getContext('2d'); g.drawImage(A.view.source,-(" + x + "),-(" + y + "),A.doc.width,A.doc.height); return [...g.getImageData(0,0,1,1).data].join()");
+    const near = (a, b, d = 3) => { const p = String(a).split(',').map(Number); const q = String(b).split(',').map(Number); return p.length === q.length && p.every((v, i) => Math.abs(v - q[i]) <= d); };
+    const scr = (x, y) => at(x, y);
+    const press = async (p) => pen('Pressed', ...await scr(...p)); const go = async (p) => { await pen('Moved', ...await scr(...p)); await sleep(60); }; const lift = async (p) => { await pen('Released', ...await scr(...p), 0); };
+
+    await make('Pick'); await row('C'); ok(await rows() === 'C*,B,A,Back', 'a click picks one layer', await rows());
+    await row('A', { modifiers: 8 }); ok(await rows() === 'C*,B*,A*,Back', 'Shift + click picks everything between', await rows());
+    await row('B', { modifiers: 2 }); ok(await rows() === 'C*,B,A*,Back', 'Ctrl + click takes one away', await rows()); await row('B', { modifiers: 2 }); ok(await rows() === 'C*,B*,A*,Back', 'and adds it again'); await shot('picked');
+    await row('A'); await row('C', { modifiers: 2 }); await tool('move'); await press([160, 260]); await go([170, 270]); await go([200, 330]); await lift([200, 330]); await sleep(300);
+    ok(await ev("const b=n=>A.doc.layers.find(l=>l.name===n).raster.bounds().join(); return b('A')+' '+b('B')+' '+b('C')") === '140,270,260,390 300,200,420,320 540,270,660,390', 'picked layers move together', await ev("return A.doc.layers.map(l=>l.name+l.raster.bounds()).join(' ')"));
+    await key('z', 2); ok(await ev("return A.doc.layers.find(l=>l.name==='C').raster.bounds().join()") === '500,200,620,320', 'in one undo step');
+    await ev("A.run('duplicateLayer')"); ok(await rows() === 'C copy*,C,B,A copy*,A,Back', 'copying picks the copies', await rows()); await ev("A.run('removeLayer')"); ok(await rows().then((r) => r.replaceAll('*', '')) === 'C,B,A,Back', 'and they are deleted together', await rows());
+    await row('A'); await row('B', { modifiers: 2 }); await ev("A.run('layerUp')"); ok((await rows()).replaceAll('*', '') === 'B,A,C,Back', 'picked layers go up in order', await rows()); await key('z', 2);
+    await row('A'); await row('C', { modifiers: 2 }); await ev("A.doc.setProps(A.doc.chosen.map(l=>l.id),{opacity:.5}); A.app.changed()"); await key('z', 2); await ev("A.run('groupLayer')"); ok(await ev("const f=A.doc.active; return f.kind==='folder' && A.doc.children(f.id).map(l=>l.name).join()==='A,C'"), 'a folder is made from picked layers'); await key('z', 2);
+    await row('A'); await row('C', { modifiers: 2 }); await ev("A.run('mergeDown')"); ok(await ev("return A.doc.layers.length===3 && A.doc.active.raster.bounds().join()==='100,200,620,320'"), 'Merge joins the picked layers'); await key('z', 2);
+
+    // A thumbnail is filled by what the layer holds
+    ok(await ev("const c=[...document.querySelectorAll('.layer')].find(r=>r.querySelector('b').textContent==='A').querySelector('canvas'); const g=c.getContext('2d'); const p=(x,y)=>[...g.getImageData(x,y,1,1).data].join(); return p(40,8)+' '+p(40,56)+' '+p(3,32)") === '220,40,40,255 220,40,40,255 0,0,0,0', 'the thumbnail shows only the layer\'s content');
+
+    // The screen during a drag: right place in the stack, no holes, and the same as the final pixels
+    await make('Live'); await ev("A.doc.setProps([A.doc.layers.find(l=>l.name==='B').id],{mode:'multiply'}); A.doc.setProps([A.doc.layers.find(l=>l.name==='A').id],{opacity:.5}); A.app.changed()"); await row('A'); await ev("A.view.fit(); A.run('transform')"); await sleep(200);
+    ok(near(await shown(160, 260), await color(160, 260)), 'nothing changes when a transform starts', await shown(160, 260));
+    await press([160, 260]); await go([200, 260]); await go([360, 260]); const during = [await shown(360, 260), await shown(160, 260), await shown(560, 260), await shown(295, 260)]; await shot('drag');
+    await ev("window.holes=0; window.watching=true; const c=document.createElement('canvas'); c.width=c.height=1; const g=c.getContext('2d',{willReadFrequently:true}); const look=()=>{ g.clearRect(0,0,1,1); g.drawImage(A.view.source,-330,-260,A.doc.width,A.doc.height); const d=g.getImageData(0,0,1,1).data; if (Math.abs(d[0]-" + during[0].split(',')[0] + ")>6||d[3]!==255) window.holes++; if (window.watching) requestAnimationFrame(look); }; look()");
+    await lift([360, 260]); await sleep(700); await key('Enter'); await sleep(500); await ev('window.watching=false');
+    const after = [await color(360, 260), await color(160, 260), await color(560, 260), await color(295, 260)]; ok(during.every((c, i) => near(c, after[i], 4)), 'the drag shows the layer in its place, with its opacity and what is over it', during.join(' ') + ' → ' + after.join(' ')); ok(await ev('return window.holes') === 0, 'no flicker when it is dropped and applied', await ev('return window.holes'));
+    await ev("A.run('transform')"); const c0 = await shown(360, 260); await press([360, 260]); await go([420, 400]); await key('Escape'); await key('Escape'); await sleep(300); ok(await shown(360, 260) === c0 || near(await shown(360, 260), c0), 'Esc puts it back');
+    await row('C'); await ev("A.run('transform')"); const [hx, hy] = await scr(620, 320); await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hx, y: hy }); await sleep(60); ok(await ev("return document.getElementById('paper').style.cursor") === 'nwse-resize', 'the pointer says what a handle does', await ev("return document.getElementById('paper').style.cursor")); await press([620, 320]); await go([660, 360]); await go([740, 440]); ok(near(await shown(700, 400), '40,80,220,255'), 'scaling shows at once'); await shot('scale'); await lift([740, 440]); await key('Enter'); ok(await ev("return A.doc.active.raster.bounds().every((v,i)=>Math.abs(v-[500,200,740,440][i])<=2)"), 'and applies', await ev('return A.doc.active.raster.bounds().join()'));
+    // Clipped layers, an effect and a layer on a mask still work
+    await make('Clip'); await ev("const c=A.doc.layers.find(l=>l.name==='C'); A.doc.placeAll([c.id],0,A.doc.layers.find(l=>l.name==='A').id); A.doc.setProps([c.id],{clip:true}); const d=A.doc.layers.find(l=>l.name==='A'); d.raster.paste(100,200,520,120,new Uint16Array(520*120*4).map((_,i)=>[30000,3000,3000,32768][i%4])); A.doc.dirtyAll(); A.app.changed()"); await row('A'); await tool('move'); await press([200, 260]); await go([210, 260]); await go([200, 330]); const clip = [await shown(560, 300), await shown(560, 230), await shown(200, 350)]; await lift([200, 330]); await sleep(400); const clipped = [await color(560, 300), await color(560, 230), await color(200, 350)]; ok(clip.every((c, i) => near(c, clipped[i], 3)), 'clipped layers stay clipped while the base moves', clip.join(' ') + ' → ' + clipped.join(' '));
+    // A new canvas has a white layer over transparency squares
+    await ev("A.run('newCanvas'); document.querySelector('#newDialog [value=ok]').click()"); await sleep(400);
+    ok(await ev("const l=A.doc.layers; return l.length===1&&l[0].name==='Background'&&l[0].raster.bounds().join()===[0,0,A.doc.width,A.doc.height].join()&&!A.doc.undoStack.length") && await color(20, 20) === '255,255,255,255', 'a new canvas starts with a white layer');
+    await shot('new'); await ev("A.doc.selection=null"); await key('m'); await drag([200, 200], [600, 600]); await tool('move'); await drag([400, 400], [900, 400]); await ev("A.run('deselect')"); ok(await color(300, 300) === null && await color(1500, 1500) === '255,255,255,255', 'part of it can be moved away', await color(300, 300) + ' ' + await color(1500, 1500));
+    const back = () => ev("A.view.render(); const m=A.view.matrix(); const seen=new Set(); const p=m.transformPoint({x:300,y:300}); for (let i=0;i<20;i++) seen.add([...A.view.ctx.getImageData(p.x+i,p.y,1,1).data].slice(0,3).join()); return [...seen].sort().join(' ')"); const chip = async (t) => { const [x, y, w] = await box('.back-chip[data-back=' + t + ']'); await click(x + w / 2, y); await sleep(60); };
+    ok((await back()).includes('204,204,204') && (await back()).includes('255,255,255'), 'light squares show where nothing is painted', await back()); await chip('checkerDark'); ok((await back()).includes('58,61,68') && !(await back()).includes('255,255,255'), 'one click changes them to dark squares', await back()); await shot('dark-squares');
+    await chip('black'); ok(await back() === '0,0,0', 'or to black', await back()); await chip('checkerDark'); await ev("A.run('newCanvas'); document.querySelector('#newDialog [value=ok]').click()"); await sleep(400); ok(await ev("return A.doc.guides.back.type==='checkerDark' && document.querySelector('.back-chip[aria-pressed=true]').dataset.back==='checkerDark'") && await color(300, 300) === '255,255,255,255', 'a new canvas keeps the choice, and is white again');
+    const sum = "[...A.doc.layers[0].raster.tiles.values()].reduce((s,t)=>s+t[0]+t[16383],0)"; const kept = await ev("const s=" + sum + "; await A.flush(); return s"); await open(); ok(await ev("return A.doc.guides.back.type==='checkerDark' && " + sum) === kept, 'both survive a reload');
+    // The mouse pointer, and tools that never stop answering
+    const look = () => ev("return getComputedStyle(document.getElementById('paper')).cursor"); const over = async (x, y, o = {}) => { const [a, b] = await at(x, y); await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: a, y: b, ...o }); await sleep(50); };
+    await fresh('Pointer'); const odd = []; for (const id of await ev("return [...document.querySelectorAll('#tools [data-tool], #canvasTools [data-tool]')].map(b=>b.dataset.tool)")) { await tool(id); await over(500, 400); if (/crosshair/.test(await look())) odd.push(id); } await tool('pencil'); for (const size of [1, 8, 200]) { await ev("A.state.tools.find(t=>t.id==='pencil').brush.size=" + size + "; A.app.draw()"); await over(510, 400); if (/crosshair/.test(await look())) odd.push(size); } ok(!odd.length, 'no tool or brush size shows a crosshair', odd.join()); ok(await look() === 'none', 'a big brush shows only its outline', await look());
+    const paints = async (x) => { await drag([x, 300], [x + 60, 300]); return await color(x + 30, 300) !== null; }; await ev("A.state.tools.find(t=>t.id==='pencil').brush.size=20");
+    { const [x, y] = await at(100, 600); await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 }); await over(140, 600, { buttons: 0 }); ok(await ev('return A.state.action===null'), 'a release that got lost ends the stroke'); await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left' }); }
+    await ev("A.state.action={type:'tool',id:987,last:{x:5,y:5}}"); ok(await paints(100), 'and never blocks the next one');
+    const mid = async (sel) => { const [x, y, w] = await box(sel); return [x + w / 2, y]; };
+    await ev("A.run('transform')"); await sleep(120); await drag([130, 300], [130, 400]); const steps = await ev('return A.doc.undoStack.length'); await click(...await mid('[data-tool=pencil]')); ok(await ev('return A.app.mode===null && A.doc.undoStack.length') === steps + 1 && await color(130, 400) !== null, 'picking a tool applies an open transform'); ok(await paints(600), 'and the tool works at once');
+    await ev("A.run('filter:hueSat')"); await sleep(150); await over(500, 420); if (await ev('return !!A.app.mode')) { ok(await look() === 'not-allowed', 'an open filter shows that the canvas waits', await look()); await ev("A.run('tool:pencil')"); ok(await ev('return A.app.mode===null') && await paints(800), 'and picking a tool closes it'); } else ok(false, 'the filter opens');
+    await ev("A.run('tool:crop')"); await click(...await at(500, 400)); await sleep(80); const wide = await ev('return !!A.app.mode'); await tool('pencil'); ok(wide && await ev('return A.app.mode===null && A.doc.width===1000'), 'picking a tool leaves a crop undone');
+    await ev("A.doc.setProp(A.doc.activeId,{visible:false}); A.app.refresh()"); await over(505, 420); ok(await look() === 'not-allowed', 'a hidden layer shows it cannot be painted'); await ev("A.doc.setProp(A.doc.activeId,{visible:true}); A.app.refresh()"); await over(500, 420); ok(await look() !== 'not-allowed', 'and it comes back');
+  }
+
   if (on('speed')) {
   await fresh('Speed'); await ev('A.app.openTab({name:"Big",width:1800,height:1800})'); await sleep(200);
 

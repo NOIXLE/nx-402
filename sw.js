@@ -69,6 +69,8 @@ const PRECACHE = [
   'js/art/panels.js',
   'js/art/transform-mode.js',
   'js/art/transform.js',
+  'js/art/live.js',
+  'js/art/cursors.js',
   'js/art/selection.js',
   'js/art/effects.js',
   'js/art/filters.js',

@@ -81,7 +81,7 @@ function fillArea(p) {
 const MATCH = C('match', 'Area', [['color', 'Similar color, connected'], ['transparent', 'Transparent, connected'], ['all', 'Similar color, anywhere']], 'color');
 
 /** Colours a coverage raster in place (its channels all hold the coverage). */
-function tint(r, color) { for (const t of r.tiles.values()) for (let i = 0; i < t.length; i += 4) { const a = t[i + 3]; t[i] = a * color[0]; t[i + 1] = a * color[1]; t[i + 2] = a * color[2]; } return r; }
+function tint(r, color) { for (const key of [...r.tiles.keys()]) { const t = r.mine(key); for (let i = 0; i < t.length; i += 4) { const a = t[i + 3]; t[i] = a * color[0]; t[i + 1] = a * color[1]; t[i + 2] = a * color[2]; } } return r; }
 
 export function gradientStops(o) {
   const { fg, bg } = app.state; const a = [...fg, 1]; const b = o.colors === 'clear' ? [...fg, 0] : [...bg, 1]; return o.reverse ? [b, a] : [a, b];
@@ -134,22 +134,18 @@ function shape(p, e) {
 }
 
 function moveLayer(p) {
-  const { doc } = app; if (!canEdit({ pixels: false })) return null; const l = doc.active;
-  if (l.text && !doc.selection && !doc.onMask) {
-    let d = [0, 0]; const line = [p, p];
-    return { move(q) { d = [Math.round(q[0] - p[0]), Math.round(q[1] - p[1])]; line[1] = q; }, up() { if (d[0] || d[1]) { moveText(l, ...d); app.changed(); } }, draw(g, zoom) { dashed(g, zoom, () => { const b = l.raster.bounds(); if (b) g.rect(b[0] + d[0], b[1] + d[1], b[2] - b[0], b[3] - b[1]); }); } };
-  }
+  const { doc } = app; if (!canEdit({ pixels: false })) return null; const l = doc.active; const text = l.text && !doc.selection && !doc.onMask && doc.chosen.length === 1; // written again where it lands
   const m = startTransform('free', { quiet: true }); if (!m) return null; const c = m.center; const a = m.down(c, {}, 1e9); let far = false;
-  return { type: 'mode', move(q, e) { if (!far && Math.hypot(q[0] - p[0], q[1] - p[1]) < 2) return; far = true; a.move([c[0] + q[0] - p[0], c[1] + q[1] - p[1]], e); }, up() { if (far) { m.touched = true; m.apply(); } else m.cancel(); }, cancel() { m.cancel(); } };
+  return { type: 'mode', move(q, e) { if (!far && Math.hypot(q[0] - p[0], q[1] - p[1]) < 2) return; far = true; a.move([c[0] + q[0] - p[0], c[1] + q[1] - p[1]], e); }, up() { const d = m.onlyMoved(); if (far && text && d) { m.close(); if (d[0] || d[1]) moveText(l, ...d); doc.dirtyAll(); app.changed(); } else if (far) { m.touched = true; m.apply(); } else m.cancel(); }, cancel() { m.cancel(); } };
 }
 /** Collage: grab a piece and it comes to the front (only inside a collage folder). Right drag turns it. */
 function arrange(p, e) {
   const { doc } = app; const boards = doc.layers.filter((l) => l.collage && doc.isVisible(l)).reverse(); let hit = null; if (boards.length) { for (const f of boards) hit ||= doc.layerAt(p[0], p[1], f.id); } else hit = doc.layerAt(p[0], p[1]); if (!hit) { app.toast('There is no piece here', 'warn'); return null; }
-  doc.activeId = hit.id; doc.onMask = false; if (doc.isLocked(hit)) { app.refresh(); app.toast('This layer is locked', 'warn'); return null; }
+  if (!doc.chosen.includes(hit)) doc.picked.clear(); doc.activeId = hit.id; doc.onMask = false; if (doc.isLocked(hit)) { app.refresh(); app.toast('This layer is locked', 'warn'); return null; }
   if (doc.raiseInCollage(hit.id)) app.changed(); else app.refresh();
   if (e.button !== 2) return moveLayer(p);
-  const m = startTransform('free', { quiet: true }); if (!m) return null; const from = { quad: m.quad.map((x) => [...x]) }; const c = m.center; const a0 = Math.atan2(p[1] - c[1], p[0] - c[0]); let turned = false; m.hold();
-  return { type: 'mode', move(q, ev) { let d = (Math.atan2(q[1] - c[1], q[0] - c[0]) - a0) * 180 / Math.PI; if (ev.shiftKey) d = Math.round(d / 15) * 15; turned = Math.abs(d) > 0.3; m.quad = from.quad; m.rotate(d, from); m.touched = turned; app.draw(); }, up() { if (turned) m.apply(); else m.cancel(); }, cancel() { m.cancel(); } };
+  const m = startTransform('free', { quiet: true }); if (!m) return null; const from = { quad: m.quad.map((x) => [...x]) }; const c = m.center; const a0 = Math.atan2(p[1] - c[1], p[0] - c[0]); let turned = false;
+  return { type: 'mode', move(q, ev) { let d = (Math.atan2(q[1] - c[1], q[0] - c[0]) - a0) * 180 / Math.PI; if (ev.shiftKey) d = Math.round(d / 15) * 15; turned = Math.abs(d) > 0.3; m.hold(); m.quad = from.quad; m.rotate(d, from); m.touched = turned; app.draw(); }, up() { if (turned) m.apply(); else m.cancel(); }, cancel() { m.cancel(); } };
 }
 
 const at = (view, p) => { const m = view.matrix().transformPoint({ x: p[0], y: p[1] }); return [m.x, m.y]; };

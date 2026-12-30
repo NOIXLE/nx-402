@@ -7,7 +7,7 @@ import { fieldRow } from './tools.js';
 import { grow, combine, invert, feather } from './selection.js';
 import { listAssets } from './shapes.js';
 import { sheetShadow } from './collage.js';
-import { RULERS, defaultRuler, rulerOf, rulerName, addRuler } from './guides.js';
+import { BACKS, RULERS, defaultRuler, rulerOf, rulerName, addRuler } from './guides.js';
 import { drawQuad, lift } from './transform.js';
 import { Raster } from './tiles.js';
 
@@ -108,9 +108,11 @@ export function syncHistoryPanel() {
 }
 
 // --- What shows behind the painting ---------------------------------------------------------
+export const backOf = () => guides().back || { type: 'checker', color: '#f4ead5' };
+/** Changes it for this painting, and for new ones from now on. */
+export function setBack(p) { const g = guides(); g.back = { ...backOf(), ...p }; app.state.back = { ...g.back }; app.changed({ list: false }); app.syncBack(); app.draw(); }
 export function openPaper() {
-  const g = guides(); const get = () => g.back || { type: 'white', color: '#f4ead5' }; const put = (p) => { g.back = { ...get(), ...p }; app.changed({ list: false }); app.draw(); };
-  openPanel({ id: 'paper', title: 'Canvas background', rows: [fieldRow({ type: 'choice', label: 'Show', options: [['white', 'White'], ['black', 'Black'], ['gray', 'Gray'], ['checker', 'Transparency squares'], ['color', 'A color']] }, () => get().type, (v) => { put({ type: v }); openPaper(); }), ...(get().type === 'color' ? [fieldRow({ type: 'color', label: 'Color' }, () => get().color, (v) => put({ color: v }))] : []), el('p', { class: 'tip' }, 'Only for looking at: it is not saved in the exported picture.')] });
+  openPanel({ id: 'paper', title: 'Canvas background', rows: [fieldRow({ type: 'choice', label: 'Show', options: BACKS }, () => backOf().type, (v) => { setBack({ type: v }); openPaper(); }), ...(backOf().type === 'color' ? [fieldRow({ type: 'color', label: 'Color' }, () => backOf().color, (v) => setBack({ color: v }))] : []), el('p', { class: 'tip' }, 'Only for looking at: it is not saved in the exported picture. New canvases start with the same one.')] });
 }
 
 // --- Symmetry and rulers ------------------------------------------------------------

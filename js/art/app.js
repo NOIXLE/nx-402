@@ -88,7 +88,7 @@ export function toCanvas(raster, [x0, y0, x1, y1]) {
 /** The part of a raster inside the selection, as a new raster. */
 export function selectedPart(raster, sel) {
   const part = raster.clone(); if (!sel) return part;
-  for (const [key, t] of [...part.tiles]) { const s = sel.tiles.get(key); if (!s) { part.tiles.delete(key); continue; } for (let i = 0; i < t.length; i++) t[i] = (t[i] * s[i | 3]) / ONE + 0.5; }
+  for (const key of [...part.tiles.keys()]) { const s = sel.tiles.get(key); if (!s) { part.tiles.delete(key); continue; } const t = part.mine(key); for (let i = 0; i < t.length; i++) t[i] = (t[i] * s[i | 3]) / ONE + 0.5; }
   part.prune(); return part;
 }
 export { Raster, ONE, TILE, tileKey };

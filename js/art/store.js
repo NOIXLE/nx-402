@@ -1,5 +1,5 @@
 /* Saves every open painting in this browser (IndexedDB), writing only what changed. */
-import { Raster, TILE } from './tiles.js';
+import { Raster, TILE, SOLID } from './tiles.js';
 import { ArtDocument } from './document.js';
 
 const DB = 'nx-402-paint';
@@ -26,11 +26,11 @@ async function run(store, mode, fn) {
 }
 
 function pack(raster) {
-  const keys = Uint32Array.from(raster.tiles.keys()); const data = new Uint16Array(keys.length * LEN);
+  const solid = Uint32Array.from([...raster.tiles.keys()].filter((k) => raster.tiles.get(k) === SOLID)); const keys = Uint32Array.from([...raster.tiles.keys()].filter((k) => raster.tiles.get(k) !== SOLID)); const data = new Uint16Array(keys.length * LEN);
   keys.forEach((key, i) => data.set(raster.tiles.get(key), i * LEN));
-  return { keys, data };
+  return { keys, data, solid };
 }
-function unpack(row, w, h) { const r = new Raster(w, h); if (row) row.keys.forEach((key, i) => r.tiles.set(key, row.data.slice(i * LEN, (i + 1) * LEN))); return r; }
+function unpack(row, w, h) { const r = new Raster(w, h); if (row) row.keys.forEach((key, i) => r.tiles.set(key, row.data.slice(i * LEN, (i + 1) * LEN))); row?.solid?.forEach((key) => r.tiles.set(key, SOLID)); return r; }
 
 /** What is already on disk: tab id → Map(row name → [raster, version]) */
 const written = new Map();

@@ -26,6 +26,8 @@ export class ArtDocument {
     this.height = height;
     this.layers = [];
     this.activeId = 0;
+    /** Ids picked together in the layer list. Only counts while the active layer is one of them (see chosen). */
+    this.picked = new Set();
     this.nextId = 1;
     /** Painting goes to the active layer's mask */
     this.onMask = false;
@@ -49,6 +51,10 @@ export class ArtDocument {
 
   get active() { return this.get(this.activeId); }
   get(id) { return this.layers.find((l) => l.id === id) || null; }
+  /** Every entry picked in the layer list, bottom to top; just the active one most of the time. */
+  get chosen() { const a = this.active; if (!a) return []; return this.picked.size > 1 && this.picked.has(a.id) ? this.layers.filter((l) => this.picked.has(l.id)) : [a]; }
+  /** The same without what is inside a picked folder: it goes along with the folder. */
+  get chosenRoots() { const all = this.chosen; return all.filter((l) => !all.some((f) => f !== l && this.isInside(l.id, f.id))); }
   indexOf(id) { return this.layers.findIndex((l) => l.id === id); }
   /** What brushes paint on: the layer's pixels or its mask. Null for folders without a mask in use. */
   get target() { const l = this.active; if (!l) return null; return this.onMask && l.mask ? l.mask : l.raster; }
@@ -225,6 +231,27 @@ export class ArtDocument {
     return true;
   }
 
+  /** Deletes several entries as one step. */
+  removeLayers(ids) {
+    if (ids.length === 1) return this.removeLayer(ids[0]);
+    const gone = new Set(ids.flatMap((id) => [id, ...this.descendants(id).map((d) => d.id)])); const left = this.layers.filter((l) => !gone.has(l.id)); if (!left.some((l) => l.kind === 'layer')) return false;
+    const low = this.layers.findIndex((l) => gone.has(l.id)); this.change(() => { this.layers = left; this.activeId = (left[low - 1] || left[0]).id; this.onMask = false; }); this.dirtyAll(); return true;
+  }
+  /** Copies several entries, each right above its original, and picks the copies. */
+  duplicateLayers(ids) { const made = []; this.together(() => { for (const id of ids) made.push(this.duplicateLayer(id).id); }); this.picked = new Set(made); return made; }
+
+  /** Moves entries into `parent`, together and in the order they have, right above `below` (0 = at the bottom). */
+  placeAll(ids, parent, below) {
+    if (ids.includes(parent) || ids.some((id) => this.isInside(parent, id))) return false;
+    const sib = this.children(parent); if (ids.includes(below)) below = sib.slice(0, sib.findIndex((l) => l.id === below)).filter((l) => !ids.includes(l.id)).at(-1)?.id || 0;
+    return this.together(() => { for (const id of ids) { this.place(id, parent, below); below = id; } });
+  }
+  /** One step up or down, or all the way, keeping the entries in order. */
+  stepAll(ids, dir, far = false) {
+    if (ids.length === 1) return this.step(ids[0], dir, far); const order = (dir > 0) !== far ? [...ids].reverse() : ids;
+    return this.together(() => { for (const id of order) { const l = this.get(id); const sib = this.children(l.parent); if (far || !ids.includes(sib[sib.indexOf(l) + dir]?.id)) this.step(id, dir, far); } });
+  }
+
   /** Copies a layer or a whole folder. */
   duplicateLayer(id = this.activeId) {
     const src = this.get(id); const list = [src, ...this.descendants(id)]; const ids = new Map();
@@ -274,6 +301,13 @@ export class ArtDocument {
     return f;
   }
 
+  /** Gathers several entries in a new folder, where the highest one was. */
+  groupAll(ids) {
+    if (ids.length === 1) return this.group(ids[0]);
+    const top = this.get(ids.at(-1)); const f = this.makeLayer({ kind: 'folder', parent: top.parent }); const inside = this.layers.filter((l) => ids.includes(l.id)).map((l, i) => ({ ...l, parent: f.id, clip: i ? l.clip : false }));
+    this.change(() => { this.layers = this.layers.flatMap((l) => (l.id === top.id ? [...inside, f] : ids.includes(l.id) ? [] : [l])); this.activeId = f.id; this.onMask = false; }); this.dirtyAll(); return f;
+  }
+
   ungroup(id = this.activeId) {
     const f = this.get(id); if (f?.kind !== 'folder') return false;
     const inside = this.children(id);
@@ -286,8 +320,9 @@ export class ArtDocument {
     return true;
   }
 
-  setProp(id, props, tag = null) {
-    this.change(() => { this.layers = this.layers.map((l) => (l.id === id ? { ...l, ...props } : l)); }, tag);
+  setProp(id, props, tag = null) { this.setProps([id], props, tag); }
+  setProps(ids, props, tag = null) {
+    this.change(() => { this.layers = this.layers.map((l) => (ids.includes(l.id) ? { ...l, ...props } : l)); }, tag);
     this.dirtyAll();
   }
 
@@ -340,6 +375,15 @@ export class ArtDocument {
     this.change(() => { this.layers = this.layers.filter((x) => !gone.has(x.id)).map((x) => (x.id === id ? { ...x, kind: 'layer', raster, beyond: null, mask: null, fx: null, text: null, lines: null, collage: false, mode: x.mode === 'pass' ? 'normal' : x.mode } : x)); this.onMask = false; });
     this.dirtyAll();
     return true;
+  }
+
+  /** What several entries look like together, on nothing. */
+  bakeTogether(ids) { const list = this.layers.filter((l) => ids.includes(l.id)).map((l, i) => (i ? l : { ...l, clip: false })); return this.bake((key) => { const out = new Float32Array(PX * 4); return this.composeGroup(list, out, key) ? out : null; }); }
+  /** Merges several entries into one layer, where the highest one was. */
+  mergeAll(ids) {
+    if (ids.some((id) => [this.get(id), ...this.descendants(id)].some((l) => this.isLocked(l)))) return false;
+    const top = this.get(ids.at(-1)); const gone = new Set(ids.flatMap((id) => [id, ...this.descendants(id).map((d) => d.id)])); const l = this.makeLayer({ name: top.name, parent: top.parent, raster: this.bakeTogether(ids) });
+    this.change(() => { this.layers = this.layers.flatMap((x) => (x.id === top.id ? [l] : gone.has(x.id) ? [] : [x])); this.activeId = l.id; this.onMask = false; }); this.dirtyAll(); return true;
   }
 
   /** Paints the active entry onto the one below. `keep` leaves the (emptied) layer: SAI's "Transfer Painting". */
@@ -458,7 +502,7 @@ export class ArtDocument {
           for (const key of [...r.tiles.keys()]) { r.writable(keyX(key), keyY(key)).fill(0); this.dirty.add(key); } this.stampOver(r, raster); this.endPixels(); continue;
         }
         const part = r.clone();
-        if (sel) for (const [key, t] of [...part.tiles]) { const s = sel.tiles.get(key); if (!s) { part.tiles.delete(key); continue; } for (let i = 0; i < t.length; i++) t[i] = (t[i] * s[i | 3]) / ONE + 0.5; }
+        if (sel) for (const key of [...part.tiles.keys()]) { const s = sel.tiles.get(key); if (!s) { part.tiles.delete(key); continue; } const t = part.mine(key); for (let i = 0; i < t.length; i++) t[i] = (t[i] * s[i | 3]) / ONE + 0.5; }
         const moved = this.shifted(part, dx, dy);
         this.beginPixels(r);
         this.eachPixel(r, false, (t, i, x, y, k) => { const m = 1 - k; t[i] *= m; t[i + 1] *= m; t[i + 2] *= m; t[i + 3] *= m; });

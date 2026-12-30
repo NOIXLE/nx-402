@@ -32,7 +32,7 @@
     <div class="hud" id="hud" aria-hidden="true" hidden></div>
 
     <header class="art-bar halftone-panel">
-      <div class="brand"><img class="brand-logo" src="icons/icon.svg" width="26" height="26" alt="" /><span class="brand-title">NX-402</span></div>
+      <div class="brand"><span class="brand-word">NX<i>-</i><span>402</span></span></div>
       <div class="divider-v"></div>
       <nav class="menus" id="menus" aria-label="Menus"></nav>
       <div class="divider-v"></div>
@@ -103,6 +103,7 @@
           <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="rotateCw" type="button" title="Rotate view" aria-label="Rotate view right"><span class="material-symbols-outlined icon-sm">rotate_right</span></button>
           <button class="btn btn-ghost btn-icon btn-icon-xs" id="flip" data-cmd="flipView" type="button" title="Mirror view" aria-label="Mirror view" aria-pressed="false"><span class="material-symbols-outlined icon-sm">flip</span></button>
         </div>
+        <div class="back-row" id="backRow" role="group" aria-label="Canvas background"><span>Background</span></div>
       </div></section>
       <section class="card" data-card="layers" data-title="Layers"><div class="card-body">
         <label class="param wide"><span>Mode</span><select class="field-select" id="mode"></select></label>
@@ -128,7 +129,7 @@
           <button class="btn btn-ghost btn-icon btn-icon-xs" data-cmd="clearLayer"  type="button" title="Clear this layer" aria-label="Clear this layer"><span class="material-symbols-outlined icon-sm">ink_eraser</span></button>
           <button class="btn btn-danger-ghost btn-icon btn-icon-xs" data-cmd="removeLayer"  type="button" title="Delete layer" aria-label="Delete layer"><span class="material-symbols-outlined icon-sm">delete</span></button>
         </div>
-        <div class="layer-list" id="layers" role="listbox" aria-label="Layers"></div>
+        <div class="layer-list" id="layers" role="listbox" aria-multiselectable="true" aria-label="Layers"></div>
       </div></section>
     </div>
 
@@ -140,7 +141,7 @@
       <form method="dialog">
         <h2>New canvas</h2>
         <label class="stack">Name <input id="newName" maxlength="40" placeholder="Untitled" /></label>
-        <label class="stack">Start as <select class="field-select" id="newKind"><option value="paint">Painting</option><option value="collage">Collage: paper and a collage folder</option></select></label>
+        <label class="stack">Start as <select class="field-select" id="newKind"><option value="paint">Painting on a white layer</option><option value="clear">Painting on a transparent layer</option><option value="collage">Collage: paper and a collage folder</option></select></label>
         <label class="stack">Size <select class="field-select" id="newPreset"><option value="1800x1800">Square · 1800 × 1800</option><option value="1920x1080">Widescreen · 1920 × 1080</option><option value="1080x1350">Portrait 4:5 · 1080 × 1350</option><option value="1080x1920">Story · 1080 × 1920</option><option value="2480x3508">A4, 300 dpi · 2480 × 3508</option><option value="2550x3300">US Letter, 300 dpi · 2550 × 3300</option><option value="">Custom</option></select></label>
         <div class="size-row">
           <label class="num-field"><span>W</span><input type="number" id="newW" min="0" step="any" value="1800" required /></label>

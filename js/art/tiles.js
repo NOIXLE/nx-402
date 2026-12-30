@@ -11,8 +11,8 @@ const SHIFT = 6;
 const STRIDE = TILE * 4;
 const LEN = TILE * TILE * 4;
 
-/** Shared solid tile: a full selection costs no memory. Never written to (see writable). */
-const SOLID = new Uint16Array(LEN).fill(ONE);
+/** Shared solid tile: a full selection or a white layer costs no memory. Never written to (see writable and mine). */
+export const SOLID = new Uint16Array(LEN).fill(ONE);
 
 export const tileKey = (tx, ty) => ty * 4096 + tx;
 export const keyX = (key) => key % 4096;
@@ -45,6 +45,9 @@ export class Raster {
     if (!tile) { tile = new Uint16Array(LEN); this.tiles.set(key, tile); } else if (tile === SOLID) { tile = SOLID.slice(); this.tiles.set(key, tile); }
     return tile;
   }
+
+  /** An existing tile of a copy that is about to be changed in place, outside of any edit. */
+  mine(key) { let t = this.tiles.get(key); if (t === SOLID) this.tiles.set(key, t = SOLID.slice()); return t; }
 
   /** Calls fn(tile, tx, ty, x0, y0, x1, y1) for each tile that touches the rectangle; bounds are canvas px, exclusive end. */
   forRect(x0, y0, x1, y1, write, fn) {

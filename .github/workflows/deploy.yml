@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [basics, tools, panel, retouch, photo, extras, ui, speed]
+        part: [basics, tools, panel, retouch, photo, extras, ui, layers, speed]
     steps:
       - name: Checkout
         uses: actions/checkout@v5

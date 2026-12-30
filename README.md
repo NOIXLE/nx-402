@@ -128,13 +128,13 @@ tools/
 
 ## Paint (in progress)
 
-`art.html` is the main window. Paintings open in tabs, and the collage board opens as another tab; "Send to Paint" turns its cutouts into layers. It has pressure and tilt brushes, scatter, folders, masks, layer effects, adjustment layers, selections, transform and mesh warp, crop and straighten, retouching (clone, heal, dodge, burn, sponge), text, shapes, gradients, filters, a history list, a reference window and a scratch pad, a second view you can paint in, symmetry, several rulers, text along a curve, timelapse videos, about 57 textures, 40 brush tips and 109 scatter shapes (plus your own images), 8 and 16-bit PSD files, CMYK copies and editable shortcuts (F1). Ctrl + K finds any command. The plan and what is missing are in `docs/ARTE.md` (Spanish).
+`art.html` is the main window. Paintings open in tabs, and the collage board opens as another tab; "Send to Paint" turns its cutouts into layers. It has pressure and tilt brushes, scatter, folders, masks, layer effects, adjustment layers, selections, transform and mesh warp, crop and straighten, retouching (clone, heal, dodge, burn, sponge), text, shapes, gradients, filters, a history list, a reference window and a scratch pad, a second view you can paint in, symmetry, several rulers, text along a curve, timelapse videos, about 57 textures, 40 brush tips and 109 scatter shapes (plus your own images), 8 and 16-bit PSD files, CMYK copies and editable shortcuts (F1). Ctrl + K finds any command. A new canvas has one white layer; where nothing is painted you see transparency squares, light or dark, or a plain color: the swatches under the navigator switch between them. In the layer list, Ctrl + click adds or takes away a layer and Shift + click picks a range; moving, transforming, opacity, folders, merging and deleting then apply to all of them. The plan and what is missing are in `docs/ARTE.md` (Spanish).
 
 ```
 npm test                             # painting engine, compared with reference pixels
 node tools/test-art-browser.mjs      # the page itself, in headless Chrome or Chromium (Windows, Linux, macOS)
                                      # add "<folder> <part>" to run one part: basics, tools, panel, retouch, photo,
-                                     # extras, ui or speed. Parts can run at the same time, except speed
+                                     # extras, ui, layers or speed. Parts can run at the same time, except speed
 ```
 
 On Linux, many desktops use Alt + drag to move windows, so pick colors with the right mouse button and change the brush size with `[` and `]`.

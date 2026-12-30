@@ -1,20 +1,23 @@
 /* Interactive transform: scale, rotate, distort, perspective and mesh warp.
- * While dragging, the browser's canvas shows a quick preview; when the pen is lifted the
- * real pixels are placed so layers above and blend modes look right. Applying starts
- * again from the original, so nothing is resampled twice.
+ * While dragging, live.js shows the layers in their place in the stack; a moment after the pen is
+ * lifted the real pixels are placed. Applying starts again from the original, so nothing is
+ * resampled twice.
  */
-import { app, $, el, Raster, selectedPart, toCanvas, canEdit, clamp } from './app.js';
+import { app, $, el, Raster, selectedPart, canEdit } from './app.js';
+import { Live } from './live.js';
+import { TURN } from './cursors.js';
 import { mapLines, renderLines } from './lines.js';
 import { quadMatrix, apply3, isSound, meshFromQuad, meshPoint, lift, drawQuad, drawMesh } from './transform.js';
 
 export const TRANSFORM_KINDS = [['free', 'Scale & rotate'], ['distort', 'Distort'], ['persp', 'Perspective'], ['mesh', 'Mesh warp']];
 const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 
-/** Starts a transform of the active layer, folder or mask. `quiet`: no panel (used by the Arrange tool). */
+/** Starts a transform of the picked layers or folders, or of the active mask. `quiet`: no panel (used by the Arrange tool). */
 export function startTransform(kind = 'free', { quiet = false } = {}) {
   const { doc } = app; if (!canEdit({ pixels: false })) return null;
-  const a = doc.active; const layers = doc.pixelLayers(a).filter((l) => !doc.isLocked(l)); const rasters = doc.onMask && a.mask ? [a.mask] : layers.flatMap((l) => (l.mask && !doc.selection ? [l.raster, l.mask] : [l.raster]));
-  if (a.kind === 'folder' && a.mask && !doc.onMask && !doc.selection) rasters.push(a.mask);
+  const a = doc.active; const nodes = doc.onMask && a.mask ? [a] : doc.chosenRoots; const many = nodes.length > 1; if (many && nodes.some((l) => doc.isLocked(l) || doc.held(l, 'lockMove'))) { app.toast('One of the picked layers is locked', 'warn'); return null; }
+  const layers = [...new Set(nodes.flatMap((n) => doc.pixelLayers(n)))].filter((l) => !doc.isLocked(l) && (!many || doc.isVisible(l))); const rasters = doc.onMask && a.mask ? [a.mask] : layers.flatMap((l) => (l.mask && !doc.selection ? [l.raster, l.mask] : [l.raster]));
+  if (!doc.onMask && !doc.selection) for (const f of new Set(nodes.flatMap((n) => [n, ...doc.descendants(n.id)]))) if (f.kind === 'folder' && f.mask) rasters.push(f.mask);
   const sel = doc.selection; const items = []; let box = null;
   for (const r of rasters) {
     // Paint outside the canvas takes part too: `wide` holds everything, with the canvas in the middle
@@ -22,23 +25,21 @@ export function startTransform(kind = 'free', { quiet = false } = {}) {
     const part = selectedPart(r, sel); const b = wide ? wide.bounds()?.map((v, i) => v - (i % 2 ? doc.height : doc.width)) : part.bounds(); if (!b) continue;
     const base = sel ? r.clone() : new Raster(doc.width, doc.height);
     if (sel) cutOut(base, sel);
-    items.push({ r, part, base, wide, layer: l || null, full: r.tiles }); box = box ? [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])] : b;
+    items.push({ r, part, base, wide, layer: l || null, full: r.tiles, box: b }); box = box ? [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])] : b;
   }
   if (!box) { app.toast('There is nothing to transform here', 'warn'); return null; }
   const quad = [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]];
-  const m = new Transform({ doc, items, box, quad, kind, sel, texts: a.text && !doc.onMask ? [a] : layers.filter((l) => l.text), quiet });
-  app.mode = m; if (!quiet) { m.panel(); app.syncTools(); } app.draw(); return m;
+  const m = new Transform({ doc, items, nodes, box, quad, kind, sel, texts: doc.onMask && a.mask ? [] : layers.filter((l) => l.text), quiet });
+  // The pictures get ready before the first drag
+  app.mode = m; if (!quiet) { m.panel(); app.syncTools(); setTimeout(() => { if (app.mode === m) m.stage; }, 60); } app.draw(); return m;
 }
-function cutOut(r, sel) { for (const [key, t] of r.tiles) { const s = sel.tiles.get(key); if (!s) continue; for (let i = 0; i < t.length; i++) t[i] = (t[i] * (32768 - s[i | 3])) / 32768; } }
+function cutOut(r, sel) { for (const key of [...r.tiles.keys()]) { const s = sel.tiles.get(key); if (!s) continue; const t = r.mine(key); for (let i = 0; i < t.length; i++) t[i] = (t[i] * (32768 - s[i | 3])) / 32768; } }
 
 class Transform {
   constructor(o) {
     Object.assign(this, o); this.type = 'transform'; this.start = this.quad.map((p) => [...p]); this.mesh = null; this.quality = 'cubic'; this.live = false; this.touched = false;
     if (this.kind === 'mesh') this.mesh = meshFromQuad(this.quad);
-    // One preview picture of everything being moved
-    const [x0, y0, x1, y1] = this.box; const k = Math.min(1, 1600 / Math.max(x1 - x0, y1 - y0)); const c = document.createElement('canvas'); c.width = Math.max(1, Math.round((x1 - x0) * k)); c.height = Math.max(1, Math.round((y1 - y0) * k)); const g = c.getContext('2d');
-    for (const it of this.items) if (!this.doc.layers.some((l) => l.mask === it.r) || this.items.length === 1) g.drawImage(it.wide ? toCanvas(it.wide, this.outer(this.box)) : toCanvas(it.part, this.box), 0, 0, c.width, c.height);
-    this.picture = c;
+    this.timer = 0; this.moved = false;
   }
   /** Canvas px → px of the big raster around it */
   outer([x0, y0, x1, y1]) { const { width: W, height: H } = this.doc; return [x0 + W, y0 + H, x1 + W, y1 + H]; }
@@ -47,15 +48,28 @@ class Transform {
   setKind(kind) { this.kind = kind; this.mesh = kind === 'mesh' ? this.mesh || meshFromQuad(this.quad) : null; this.preview(); this.panel(); }
 
   // --- Pixels ---
-  put(tiles) { for (const it of this.items) { it.r.tiles = tiles(it); it.r.version++; } this.doc.dirtyAll(); }
-  hold() { if (this.live) return; this.live = true; this.put((it) => it.base.tiles); }
-  preview() { this.touched = true; this.live = false; this.put((it) => { const r = it.base.clone(); this.render(r, this.lifted(it), this.quality === 'nearest' ? 'nearest' : 'linear'); return r.tiles; }); app.draw(); }
+  put(tiles) { this.moved = true; for (const it of this.items) { it.r.tiles = tiles(it); it.r.version++; } this.doc.dirtyAll(); }
+  /** Pictures of the stack for dragging. A mask has none: it is worked out in full each time. */
+  get stage() {
+    const { doc } = this; if (doc.onMask) return null; const pad = !this.mesh;
+    if (!this.pictures || this.pictures.of !== doc.layers || this.pictures.pad !== pad) { if (!this.moved) app.view.compose(); this.pictures = new Live({ doc, items: this.items, nodes: this.nodes, box: this.box, partial: !!this.sel, pad, sheet: this.moved ? null : app.view.sheet }); }
+    return this.pictures;
+  }
+  /** Draws the whole painting on g, or returns a quick picture of it for the screen. */
+  paint(g) { const how = [this.surface(), this.mesh ? 16 : this.bent() ? 12 : 1, this.quality !== 'nearest']; return g ? this.stage.paint(g, ...how) : this.stage.draft(...how, app.view.zoom * app.view.dpr); }
+  /** Big photos take a while to work out: that waits until Apply, so every drag starts right away. */
+  get big() { return this.items.reduce((n, { box: b }) => n + (b[2] - b[0]) * (b[3] - b[1]), 0) > 2e6; }
+  /** From here on the screen follows the drag. */
+  hold() { clearTimeout(this.timer); if (this.live) return; this.live = true; if (!this.stage) return; this.moved = true; app.view.drop(); app.view.live = (g) => this.paint(g); }
+  /** Shows the present shape at once, and works out the real pixels when things calm down. */
+  preview() { this.touched = true; if (!this.stage) { this.settle(); return; } this.hold(); clearTimeout(this.timer); this.timer = setTimeout(() => { if (app.mode === this && !app.state.action && !this.big) this.settle(); }, 160); app.draw(); }
+  settle() { clearTimeout(this.timer); this.live = false; if (app.view.live) { app.view.live(app.view.sheetCtx); app.view.live = null; } this.put((it) => { const r = it.base.clone(); this.render(r, this.lifted(it), this.quality === 'nearest' ? 'nearest' : 'linear'); return r.tiles; }); app.draw(); }
   render(r, pic, quality, dx = 0, dy = 0) { const at = ([x, y]) => [x + dx, y + dy]; if (this.mesh) drawMesh(r, pic, this.mesh.map(at), quality); else drawQuad(r, pic, this.quad.map(at), quality); }
   /** [dx, dy] when it was only moved by whole pixels: then nothing needs resampling. */
   onlyMoved() { if (this.mesh) return null; const [dx, dy] = [0, 1].map((k) => this.quad[0][k] - this.start[0][k]); const whole = Math.abs(dx - Math.round(dx)) + Math.abs(dy - Math.round(dy)) < 1e-6; return whole && this.quad.every((p, i) => Math.abs(p[0] - this.start[i][0] - dx) + Math.abs(p[1] - this.start[i][1] - dy) < 1e-6) ? [Math.round(dx), Math.round(dy)] : null; }
 
   apply() {
-    const { doc } = this; this.close(); this.put((it) => it.full);
+    const { doc } = this; if (this.live && this.touched && app.view.live) app.view.live(app.view.sheetCtx); this.close(); if (this.moved) this.put((it) => it.full);
     if (!this.touched) return false;
     const { quality } = this; const moved = this.onlyMoved(); if (moved) { if (doc.shiftLayer(...moved, this.items.map((it) => it.r))) { doc.dirtyAll(); app.changed(); return true; } app.refresh(); return false; }
     const outside = new Map(); const { width: W, height: H } = doc; const pts = this.mesh || this.quad; const leaves = pts.some(([x, y]) => x < 0 || y < 0 || x > W || y > H);
@@ -78,8 +92,11 @@ class Transform {
     });
     doc.dirtyAll(); app.changed(); return true;
   }
-  cancel() { this.close(); this.put((it) => it.full); app.refresh(); }
-  close() { app.mode = null; $('modeBar').hidden = true; app.syncTools(); }
+  cancel() {
+    if (this.moved && this.pictures) { this.quad = this.start; if (this.mesh) this.mesh = meshFromQuad(this.quad); app.view.drop(); this.paint(app.view.sheetCtx); }
+    this.close(); if (this.moved) this.put((it) => it.full); app.refresh();
+  }
+  close() { clearTimeout(this.timer); app.view.live = null; app.mode = null; $('modeBar').hidden = true; app.syncTools(); }
 
   // --- Shape changes ---
   move(fn) { this.quad = this.quad.map(fn); if (this.mesh) this.mesh = this.mesh.map(fn); }
@@ -100,13 +117,30 @@ class Transform {
     if (this.kind === 'mesh') return this.mesh.map((p, i) => ({ p, i, t: 'mesh' }));
     const q = this.quad; const out = q.map((p, i) => ({ p, i, t: 'corner' })); for (let i = 0; i < 4; i++) { const p = mid(q[i], q[(i + 1) % 4]); const o = mid(q[(i + 2) % 4], q[(i + 3) % 4]); if (Math.hypot(p[0] - o[0], p[1] - o[1]) * app.view.zoom >= 32) out.push({ p, i, t: 'edge' }); } return out; // on thin things they would leave no room to grab it
   }
+  /** What a press at p would do: [action, handle]. */
+  probe(p, zoom) {
+    let hit = null; let best = 14 / zoom; for (const h of this.handles()) { const d = Math.hypot(h.p[0] - p[0], h.p[1] - p[1]); if (d < best) { best = d; hit = h; } } if (hit) return [hit.t, hit];
+    const [u, v] = apply3(this.inverse(), p[0], p[1]); const room = (a, b) => { const l = Math.hypot(a[0] - b[0], a[1] - b[1]) * zoom; return l < 32 ? (32 - l) / 2 / Math.max(l, 0.01) : 0; }; const mu = room(this.quad[0], this.quad[1]); const mv = room(this.quad[0], this.quad[3]);
+    return [u > -mu && u < 1 + mu && v > -mv && v < 1 + mv ? 'move' : 'rotate', null];
+  }
+  /** Mouse pointer for a place: arrows that follow the handle's direction on screen. */
+  cursor(p, zoom) {
+    if (this.quiet) return 'move'; const [act, hit] = this.probe(p, zoom); if (act === 'move') return 'move'; if (act === 'rotate') return TURN; if (act === 'mesh' || this.kind !== 'free') return 'grab';
+    const m = app.view.matrix(); const q = this.quad; const [a, b] = act === 'edge' ? [mid(q[(hit.i + 2) % 4], q[(hit.i + 3) % 4]), hit.p] : [q[(hit.i + 2) % 4], hit.p]; const x = m.a * (b[0] - a[0]) + m.c * (b[1] - a[1]); const y = m.b * (b[0] - a[0]) + m.d * (b[1] - a[1]);
+    return ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][((Math.round(Math.atan2(y, x) / (Math.PI / 4)) % 4) + 4) % 4];
+  }
   down(p, e, zoom) {
-    const near = 14 / zoom; let hit = null; let best = near; for (const h of this.handles()) { const d = Math.hypot(h.p[0] - p[0], h.p[1] - p[1]); if (d < best) { best = d; hit = h; } }
-    const [u, v] = apply3(this.inverse(), p[0], p[1]); const room = (a, b) => { const l = Math.hypot(a[0] - b[0], a[1] - b[1]) * zoom; return l < 32 ? (32 - l) / 2 / Math.max(l, 0.01) : 0; }; const mu = room(this.quad[0], this.quad[1]); const mv = room(this.quad[0], this.quad[3]); const inside = u > -mu && u < 1 + mu && v > -mv && v < 1 + mv;
-    const from = { quad: this.quad.map((x) => [...x]), mesh: this.mesh?.map((x) => [...x]), center: this.center }; const act = hit ? hit.t : inside ? 'move' : 'rotate'; this.hold();
+    const [act, hit] = this.probe(p, zoom); const from = { quad: this.quad.map((x) => [...x]), mesh: this.mesh?.map((x) => [...x]), center: this.center }; let used = false; clearTimeout(this.timer);
     return {
-      type: 'mode', move: (q, ev) => { this.drag(act, hit, from, p, q, ev); app.draw(); }, up: () => this.preview(), cancel: () => { this.quad = from.quad; this.mesh = from.mesh || null; this.preview(); }
+      type: 'mode', move: (q, ev) => { used = true; this.hold(); this.turned = 0; this.drag(act, hit, from, p, q, ev); if (!this.stage) this.settle(); this.tell(act, from, ev); app.draw(); }, up: () => { if (used || this.live) this.preview(); }, cancel: () => { this.quad = from.quad; this.mesh = from.mesh || null; if (used) this.preview(); }
     };
+  }
+  /** Size, angle or distance next to the pointer. */
+  tell(act, from, ev) {
+    if (this.quiet || act === 'mesh' || ev.clientX === undefined) return; const q = this.quad; const side = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]); const hud = $('hud'); const r = app.view.canvas.getBoundingClientRect();
+    if (act !== 'move' && act !== 'rotate' && this.kind !== 'free') return;
+    hud.textContent = act === 'move' ? `${Math.round(q[0][0] - from.quad[0][0])}, ${Math.round(q[0][1] - from.quad[0][1])} px` : act === 'rotate' ? `${(((this.turned % 360) + 540) % 360 - 180).toFixed(1)}°` : `${Math.round(side(q[0], q[1]))} × ${Math.round(side(q[0], q[3]))} px`;
+    hud.style.left = `${ev.clientX - r.left}px`; hud.style.top = `${ev.clientY - r.top + 26}px`; hud.hidden = false;
   }
   inverse() { const m = quadMatrix(this.quad); const [a, b, c, d, e, f, g, h, i] = m; const A = e * i - f * h; const B = f * g - d * i; const C = d * h - e * g; const k = 1 / (a * A + b * B + c * C || 1e-12); return [A * k, (c * h - b * i) * k, (b * f - c * e) * k, B * k, (a * i - c * g) * k, (c * d - a * f) * k, C * k, (b * g - a * h) * k, (a * e - b * d) * k]; }
 
@@ -114,7 +148,7 @@ class Transform {
     const dx = q[0] - p[0]; const dy = q[1] - p[1];
     if (act === 'mesh') { const m = from.mesh.map((x) => [...x]); m[hit.i] = [m[hit.i][0] + dx, m[hit.i][1] + dy]; const col = hit.i % 4; const row = hit.i >> 2; if ((col === 0 || col === 3) && (row === 0 || row === 3)) for (const [c, r] of [[col ? 2 : 1, row], [col, row ? 2 : 1], [col ? 2 : 1, row ? 2 : 1]]) { const k = r * 4 + c; m[k] = [m[k][0] + dx, m[k][1] + dy]; } this.mesh = m; return; } // a corner takes its neighbours along
     if (act === 'move') { let [mx, my] = [dx, dy]; if (ev.shiftKey) { if (Math.abs(mx) > Math.abs(my)) my = 0; else mx = 0; } mx = Math.round(mx); my = Math.round(my); const fn = ([x, y]) => [x + mx, y + my]; this.quad = from.quad.map(fn); if (from.mesh) this.mesh = from.mesh.map(fn); return; }
-    if (act === 'rotate') { const [cx, cy] = from.center; let deg = (Math.atan2(q[1] - cy, q[0] - cx) - Math.atan2(p[1] - cy, p[0] - cx)) * 180 / Math.PI; if (ev.shiftKey) deg = Math.round(deg / 15) * 15; this.quad = from.quad; this.mesh = from.mesh || null; this.rotate(deg, from); return; }
+    if (act === 'rotate') { const [cx, cy] = from.center; let deg = (Math.atan2(q[1] - cy, q[0] - cx) - Math.atan2(p[1] - cy, p[0] - cx)) * 180 / Math.PI; if (ev.shiftKey) deg = Math.round(deg / 15) * 15; this.turned = deg; this.quad = from.quad; this.mesh = from.mesh || null; this.rotate(deg, from); return; }
     const Q = from.quad.map((x) => [...x]); const i = hit.i; const mode = ev.ctrlKey && this.kind === 'free' ? 'distort' : this.kind;
     if (mode === 'distort') { for (const k of act === 'corner' ? [i] : [i, (i + 1) % 4]) Q[k] = [Q[k][0] + dx, Q[k][1] + dy]; if (isSound(Q)) this.quad = Q; return; }
     // Own axes of the box: works at any rotation
@@ -136,27 +170,13 @@ class Transform {
 
   /** g is already in canvas px. */
   overlay(g, zoom) {
-    const at = this.surface();
-    if (this.live) drawWarped(g, this.picture, at, this.mesh ? 14 : this.kind === 'free' && !this.bent() ? 1 : 10);
-    if (this.quiet) return;
-    g.lineWidth = 1 / zoom; const line = (pts) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.strokeStyle = '#000a'; g.lineWidth = 3 / zoom; g.stroke(); g.strokeStyle = '#fff'; g.lineWidth = 1 / zoom; g.stroke(); };
+    if (this.quiet) return; const at = this.surface(); const accent = '#3b82f6';
+    const line = (pts, w = 1.5) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.lineJoin = 'round'; g.strokeStyle = 'rgba(255, 255, 255, 0.75)'; g.lineWidth = (w + 1.5) / zoom; g.stroke(); g.strokeStyle = accent; g.lineWidth = w / zoom; g.stroke(); };
     const run = (fn) => Array.from({ length: 25 }, (_, i) => fn(i / 24));
-    if (this.mesh) for (let i = 0; i < 4; i++) { line(run((t) => at(t, i / 3))); line(run((t) => at(i / 3, t))); } else line([...this.quad, this.quad[0]]);
-    const s = 5 / zoom; for (const h of this.handles()) { g.beginPath(); if (h.t === 'edge') g.arc(...h.p, s * 0.8, 0, 7); else g.rect(h.p[0] - s, h.p[1] - s, s * 2, s * 2); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = '#3b82f6'; g.lineWidth = 1.5 / zoom; g.stroke(); }
+    if (this.mesh) for (let i = 0; i < 4; i++) { const w = i % 3 ? 1 : 1.5; line(run((t) => at(t, i / 3)), w); line(run((t) => at(i / 3, t)), w); } else line([...this.quad, this.quad[0]]);
+    // Handles turn with the box
+    const q = this.quad; const turn = Math.atan2(q[1][1] - q[0][1], q[1][0] - q[0][0]); g.shadowColor = 'rgba(0, 0, 0, 0.35)'; g.shadowBlur = 3 * app.view.dpr; g.fillStyle = '#fff'; g.strokeStyle = accent; g.lineWidth = 1.5 / zoom;
+    for (const h of this.handles()) { g.save(); g.translate(...h.p); g.rotate(h.t === 'edge' ? Math.atan2(q[(h.i + 1) % 4][1] - q[h.i][1], q[(h.i + 1) % 4][0] - q[h.i][0]) : turn); g.beginPath(); const [w, k] = h.t === 'edge' ? [14 / zoom, 6 / zoom] : h.t === 'mesh' ? [8 / zoom, 8 / zoom] : [10 / zoom, 10 / zoom]; g.roundRect(-w / 2, -k / 2, w, k, h.t === 'corner' ? 2.5 / zoom : 4 / zoom); g.fill(); g.shadowColor = 'transparent'; g.stroke(); g.restore(); }
   }
   bent() { const q = this.quad; return Math.hypot(q[0][0] + q[2][0] - q[1][0] - q[3][0], q[0][1] + q[2][1] - q[1][1] - q[3][1]) > 0.5; }
 }
-
-/** Draws a picture through any surface with small triangles. */
-export function drawWarped(g, img, at, n) {
-  const w = img.width; const h = img.height; const grow = n > 1 ? 0.4 : 0;
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const u0 = i / n; const v0 = j / n; const u1 = (i + 1) / n; const v1 = (j + 1) / n; const a = at(u0, v0); const b = at(u1, v0); const c = at(u1, v1); const d = at(u0, v1);
-    if (n === 1) { g.save(); g.transform((b[0] - a[0]) / w, (b[1] - a[1]) / w, (d[0] - a[0]) / h, (d[1] - a[1]) / h, a[0], a[1]); g.drawImage(img, 0, 0); g.restore(); return; }
-    for (const [p, q, r, s, t] of [[a, b, d, 0, 0], [c, d, b, 1, 1]]) {
-      g.save(); g.beginPath(); const mx = (p[0] + q[0] + r[0]) / 3; const my = (p[1] + q[1] + r[1]) / 3; for (const z of [p, q, r]) { const l = Math.hypot(z[0] - mx, z[1] - my) || 1; g.lineTo(z[0] + (z[0] - mx) / l * grow, z[1] + (z[1] - my) / l * grow); } g.closePath(); g.clip();
-      const cw = w / n; const ch = h / n; const k = s ? -1 : 1; g.transform((q[0] - p[0]) / cw * k, (q[1] - p[1]) / cw * k, (r[0] - p[0]) / ch * k, (r[1] - p[1]) / ch * k, p[0], p[1]); g.drawImage(img, -(i + s) * cw, -(j + t) * ch); g.restore();
-    }
-  }
-}
-export const zoomClamp = clamp;

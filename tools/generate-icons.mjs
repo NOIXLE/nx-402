@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Draws the NX-402 logo ("NX" over "402" in dots) and writes icons/icon.svg and the PWA's PNG icons.
+// Draws the NX-402 icon (an "NX" monogram in plain sans-serif strokes) and writes icons/icon.svg and the PWA's PNG icons.
 // No dependencies: rasterizes and encodes the PNG by hand.
 //   node tools/generate-icons.mjs
 import { deflateSync } from 'node:zlib';
@@ -9,30 +9,27 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BG = [0x1c, 0x22, 0x2c];
-const TOP = [0xf0, 0xf2, 0xf5];    // NX
-const BOTTOM = [0x60, 0xa5, 0xfa]; // 402
-const LOGO = [
-  '#...#.#...#',
-  '##..#..#.#.',
-  '#.#.#...#..',
-  '#..##..#.#.',
-  '#...#.#...#',
-  '...........',
-  '#.#.###.###',
-  '#.#.#.#...#',
-  '###.#.#.###',
-  '..#.#.#.#..',
-  '..#.###.###'
+const WHITE = [0xf4, 0xf6, 0xfa];
+const BLUE = [0x60, 0xa5, 0xfa];
+// The letters, on a 192 px side. Every stroke has the same weight; diagonals are cut level with the letters.
+const TOP = 61; const BOTTOM = 131; const WEIGHT = 13; const N = [33, 85]; const X = [99, 159];
+/** Slanted stroke from (a, TOP) to (b, BOTTOM): its outer corners sit at a and b. */
+function slant(a, b) {
+  const h = BOTTOM - TOP; let w = WEIGHT; for (let i = 0; i < 20; i++) w = WEIGHT * Math.hypot(Math.abs(b - a) - w, h) / h;
+  const s = Math.sign(b - a) * w; return [[a, TOP], [a + s, TOP], [b, BOTTOM], [b - s, BOTTOM]];
+}
+const bar = (x) => [[x, TOP], [x + WEIGHT, TOP], [x + WEIGHT, BOTTOM], [x, BOTTOM]];
+const SHAPES = [
+  { color: BLUE, points: slant(X[1], X[0]) },
+  { color: WHITE, points: slant(X[0], X[1]) }, { color: WHITE, points: bar(N[0]) }, { color: WHITE, points: slant(N[0], N[1]) }, { color: WHITE, points: bar(N[1] - WEIGHT) }
 ];
-const PITCH = 12.8; const RADIUS = 5.8; // on a 192 px side
-const DOTS = LOGO.flatMap((row, y) => [...row].flatMap((ch, x) => (ch === '#' ? [{ x: 96 + (x - 5) * PITCH, y: 96 + (y - 5) * PITCH, color: y < 5 ? TOP : BOTTOM }] : [])));
 
 function renderSVG() {
   const hex = (c) => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
   const n = (v) => String(Math.round(v * 100) / 100);
-  const group = (color) => `<g fill="${hex(color)}">${DOTS.filter((d) => d.color === color).map((d) => `<circle cx="${n(d.x)}" cy="${n(d.y)}" r="${RADIUS}"/>`).join('')}</g>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="44" fill="${hex(BG)}"/>${group(TOP)}${group(BOTTOM)}</svg>\n`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="44" fill="${hex(BG)}"/>${SHAPES.map((s) => `<path fill="${hex(s.color)}" d="M${s.points.map((p) => p.map(n).join(' ')).join('L')}Z"/>`).join('')}</svg>\n`;
 }
+const inside = (pts, x, y) => { let sign = 0; for (let i = 0; i < pts.length; i++) { const [ax, ay] = pts[i]; const [bx, by] = pts[(i + 1) % pts.length]; const c = (bx - ax) * (y - ay) - (by - ay) * (x - ax); if (c && sign && Math.sign(c) !== sign) return false; if (c) sign = Math.sign(c); } return true; };
 
 /**
  * @param size     side length in px
@@ -43,7 +40,7 @@ function renderIcon(size, { radius = 44 / 192, spread = 1 } = {}) {
   const SS = 4; // 4×4 supersampling for antialiasing
   const px = new Uint8Array(size * size * 4);
   const u = size / 192;
-  const dots = DOTS.map((d) => ({ cx: (96 + (d.x - 96) * spread) * u, cy: (96 + (d.y - 96) * spread) * u, r: RADIUS * spread * u, color: d.color }));
+  const shapes = [...SHAPES].reverse(); // the last one drawn is on top
   const rr = radius * size;
 
   const insideRoundRect = (x, y) => {
@@ -61,13 +58,9 @@ function renderIcon(size, { radius = 44 / 192, spread = 1 } = {}) {
           const fx = x + (sx + 0.5) / SS, fy = y + (sy + 0.5) / SS;
           if (!insideRoundRect(fx, fy)) continue;
           let cr = BG[0], cg = BG[1], cb = BG[2];
-          for (const d of dots) {
-            const ddx = fx - d.cx, ddy = fy - d.cy;
-            if (ddx * ddx + ddy * ddy <= d.r * d.r) {
-              [cr, cg, cb] = d.color;
-              break;
-            }
-          }
+          const lx = 96 + (fx / u - 96) / spread, ly = 96 + (fy / u - 96) / spread;
+          const top = shapes.find((q) => inside(q.points, lx, ly));
+          if (top) [cr, cg, cb] = top.color;
           r += cr; g += cg; b += cb; a += 255;
         }
       }

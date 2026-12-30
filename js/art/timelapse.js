@@ -15,7 +15,7 @@ export function filmed(tab) { if (!tab?.film?.on || timer || tab !== app.tab) re
 
 function shoot(tab) {
   const f = tab.film; f.tick = ((f.tick || 0) + 1) % f.every; if (f.tick) return chain; const { doc, view } = app; const k = Math.min(1, SIDE / Math.max(doc.width, doc.height)); const even = (v) => Math.max(2, Math.round(v * k / 2) * 2);
-  const c = new OffscreenCanvas(even(doc.width), even(doc.height)); const g = c.getContext('2d'); g.imageSmoothingQuality = 'medium'; g.scale(c.width / doc.width, c.height / doc.height); view.paper(g, 1 / k); g.drawImage(view.sheet, 0, 0);
+  const c = new OffscreenCanvas(even(doc.width), even(doc.height)); const g = c.getContext('2d'); g.imageSmoothingQuality = 'medium'; g.scale(c.width / doc.width, c.height / doc.height); view.paper(g, 1 / k, true); g.drawImage(view.sheet, 0, 0);
   chain = chain.then(async () => {
     const blob = await c.convertToBlob({ type: 'image/webp', quality: 0.86 }); if (tab.film !== f || !app.tabs.includes(tab)) return; await saveFrame(tab.id, f.n, blob); f.n++;
     if (f.n >= MOST) { await thinFrames(tab.id, f.n); f.n = Math.ceil(f.n / 2); f.every *= 2; } if (panelOpen('film')) syncCount();

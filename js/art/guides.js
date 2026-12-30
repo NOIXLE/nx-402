@@ -10,6 +10,9 @@ const NONE = Object.freeze({ ...RULER, on: false });
 export const rulerName = (type) => RULERS.find((r) => r[0] === type)?.[1] || 'Ruler';
 /** The ruler in use. A painting can keep several: g.rulers, with g.rulerId telling which one strokes follow. */
 export const rulerOf = (g) => g.rulers.find((r) => r.id === g.rulerId) || NONE;
+/** What can show behind the painting: [type, name]. */
+export const BACKS = [['checker', 'Light squares'], ['checkerDark', 'Dark squares'], ['white', 'White'], ['black', 'Black'], ['gray', 'Gray'], ['color', 'A color']];
+
 /** Brings the guides of older paintings, with a single ruler, up to date. */
 export function upgradeGuides(g) {
   if (g.rulers) return g; const { ruler } = g; delete g.ruler; g.rulers = ruler && ruler.type !== 'none' ? [{ ...ruler, id: 1, name: rulerName(ruler.type), visible: true }] : []; g.rulerId = g.rulers.length ? 1 : 0; return g;

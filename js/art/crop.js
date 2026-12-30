@@ -6,7 +6,7 @@ import { drawQuad, lift } from './transform.js';
 /** Starts a mode. `mode`: { down(p, e, zoom), overlay(g, zoom), apply(), cancel?() }; `rows`: what goes in the bar. */
 export function barMode(mode, rows) {
   const close = () => { app.mode = null; $('modeBar').hidden = true; app.syncTools(); }; const button = (label, fn, cls = '') => el('button', { type: 'button', class: `btn btn-xs ${cls}`, onclick: fn }, label);
-  const m = { type: 'transform', down: mode.down, overlay: mode.overlay, apply() { close(); mode.apply(); app.refresh(); }, cancel() { close(); mode.cancel?.(); app.refresh(); } };
+  const m = { type: 'transform', leave: mode.leave, down: mode.down, overlay: mode.overlay, apply() { close(); mode.apply(); app.refresh(); }, cancel() { close(); mode.cancel?.(); app.refresh(); } };
   $('modeBar').replaceChildren(...rows, button('Cancel', () => m.cancel()), button('Apply', () => m.apply(), 'btn-primary')); $('modeBar').hidden = false; app.mode = m; app.syncTools(); app.draw(); return m;
 }
 /** Round handles that can be dragged: `list()` gives points, `set(i, p, e)` moves one. */
@@ -28,6 +28,7 @@ export function startCrop(box = null) {
   const angle = slider({ label: 'Straighten', min: -45, max: 45, step: 0.1, unit: '°', def: 0, get: () => deg, set: (v) => { deg = v; app.draw(); } }); angle.classList.add('bar-wide');
   const sel = el('select', { class: 'field-select', 'aria-label': 'Proportions', onchange: () => { ratio = sel.value; shape(); app.draw(); } }, ...RATIOS.map(([v, t]) => new Option(t, v)));
   return barMode({
+    leave: 'cancel', // picking another tool doesn't crop
     down(p, e, zoom) {
       const start = [x0, y0, x1, y1]; const [ox, oy] = mid(); const handles = [...corners(), ...sides()];
       // Everything is measured in the box's own directions, around where it was when the drag began
