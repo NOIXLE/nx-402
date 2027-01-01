@@ -24,8 +24,8 @@ async function pieceOf(layer) {
 
 function shareControls() {
   let now = { undo: false, redo: false };
-  window.nx402Board = { undo, redo, state: () => now };
-  const shell = () => window.parent.nx402?.app;
+  window.nxEyeBoard = { undo, redo, state: () => now };
+  const shell = () => window.parent.nxEye?.app;
   window.addEventListener('undo-state', (e) => { now = e.detail; shell()?.boardChanged?.(); });
   // Keys the board has no use for, like changing tabs, go to the window
   window.addEventListener('keydown', (e) => {

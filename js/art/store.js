@@ -1,15 +1,17 @@
 /* Saves every open painting in this browser (IndexedDB), writing only what changed. */
 import { Raster, TILE, SOLID, keyX, keyY } from './tiles.js';
 import { ArtDocument } from './document.js';
+import { adopt } from '../migrate.js';
 
-const DB = 'nx-402-paint';
+const DB = 'nx-eye-paint';
 const OLD = 'painting'; // single painting of the first version: only read, never deleted
 const DOCS = 'docs';
 const ASSETS = 'assets'; // the user's own shapes and textures
 const FRAMES = 'frames'; // timelapse pictures: [tab id, number]
 const LEN = TILE * TILE * 4;
 
-function open() {
+async function open() {
+  await adopt('nx-402-paint', DB, 4, [OLD, ASSETS, DOCS, FRAMES]);
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB, 4);
     req.onupgradeneeded = () => { for (const n of [OLD, ASSETS, DOCS, FRAMES]) if (!req.result.objectStoreNames.contains(n)) req.result.createObjectStore(n); };

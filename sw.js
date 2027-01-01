@@ -1,4 +1,4 @@
-/* NX-402: service worker
+/* nx-eye: service worker
  *
  * Two modes:
  *  - Deployed by GitHub Actions: the workflow replaces BUILD_ID with the commit.
@@ -11,12 +11,12 @@
  * When you add a file to the app, add it to PRECACHE.
  * `node tools/verify-precache.mjs` checks this (so does the deploy workflow).
  */
-const CACHE_VERSION = '2.10.0';
+const CACHE_VERSION = '2.11.0';
 const BUILD_ID = 'dev';
 const IS_DEV = BUILD_ID === 'dev';
 
-const PREFIX = 'nx-402-';
-const OLD_PREFIX = 'scrap-studio-'; // the app's former name: its caches are deleted on activate
+const PREFIX = 'nx-eye-';
+const OLD_PREFIXES = ['scrap-studio-', 'nx-402-']; // former names: their caches are deleted on activate
 const SHELL_CACHE = `${PREFIX}shell-${CACHE_VERSION}-${BUILD_ID}`;
 const FONT_CACHE = `${PREFIX}fonts-v1`;
 
@@ -36,6 +36,7 @@ const PRECACHE = [
   'js/utils.js',
   'js/ui.js',
   'js/storage.js',
+  'js/migrate.js',
   'js/assets.js',
   'js/session.js',
   'js/undo.js',
@@ -151,7 +152,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
     await Promise.all(keys
-      .filter((key) => (key.startsWith(PREFIX) || key.startsWith(OLD_PREFIX)) && key !== SHELL_CACHE && key !== FONT_CACHE)
+      .filter((key) => (key.startsWith(PREFIX) || OLD_PREFIXES.some((p) => key.startsWith(p))) && key !== SHELL_CACHE && key !== FONT_CACHE)
       .map((key) => caches.delete(key)));
     await self.clients.claim();
   })());

@@ -552,7 +552,7 @@ export async function exportBoardPng() {
       depth: params.depthStrength
     });
     const blob = await canvasToBlob(out);
-    const result = await saveOrShareBlob(blob, `nx-402-collage-${timestampForFile()}.png`);
+    const result = await saveOrShareBlob(blob, `nx-eye-collage-${timestampForFile()}.png`);
     if (result !== 'cancelled') showToast('PNG exported with transparency', 'success');
   } catch {
     showToast("Couldn't export the PNG (the canvas may be too large for this device)", 'error', { duration: 4000 });

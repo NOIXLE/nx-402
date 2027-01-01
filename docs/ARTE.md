@@ -1,6 +1,6 @@
-# Plan: NX-402, un programa de arte completo
+# Plan: nx-eye, un programa de arte completo
 
-Objetivo: un programa propio, **NX-402**, con toda la suite de PaintTool SAI 2 y el collage como uno de sus módulos. Nació como un estudio de collage y conserva su filosofía de estilo.
+Objetivo: un programa propio, **nx-eye**, con toda la suite de PaintTool SAI 2 y el collage como uno de sus módulos. Nació como un estudio de collage y conserva su filosofía de estilo.
 
 ## 0. Estado (2026-12-27, rama `art-studio`)
 

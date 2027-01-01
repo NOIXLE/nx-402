@@ -66,7 +66,7 @@
 }
 
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-/* The name is the logo: neat lowercase nx-402 */
+/* The name is the logo: neat lowercase nx-eye */
 .brand-word { font-size: 14px; font-weight: 600; letter-spacing: 0.04em; line-height: 1.2; color: var(--text-primary); white-space: nowrap; user-select: none; }
 .brand-word i { margin: 0 0.08em; font-style: normal; font-weight: 400; color: var(--accent); }
 .brand-word span { font-weight: 400; color: var(--text-secondary); letter-spacing: 0.03em; }

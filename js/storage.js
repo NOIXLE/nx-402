@@ -4,14 +4,16 @@
 //  - Session metadata → IndexedDB "meta" store (small JSON, rewritten on every save)
 // Saving the session is cheap: photos are never re-encoded or copied again.
 
-const DB_NAME = 'nx-402-collage';
+import { adopt } from './migrate.js';
+
+const DB_NAME = 'nx-eye-collage';
 const DB_VERSION = 1;
 const ASSETS = 'assets';
 const META = 'meta';
 const SESSION_KEY = 'session';
 
 const LEGACY_DB_NAME = 'ScrapStudioCacheDB_v2';
-export const SETTINGS_KEY = 'nx-402.settings.v2';
+export const SETTINGS_KEY = 'nx-eye.settings.v2';
 
 let dbPromise = null;
 
@@ -31,7 +33,7 @@ function transactionDone(tx) {
 
 export function openDB() {
   if (dbPromise) return dbPromise;
-  dbPromise = new Promise((resolve, reject) => {
+  dbPromise = adopt('nx-402-collage', DB_NAME, DB_VERSION, [ASSETS, META]).then(() => new Promise((resolve, reject) => {
     if (!('indexedDB' in globalThis)) {
       reject(new Error('IndexedDB is not available'));
       return;
@@ -50,7 +52,7 @@ export function openDB() {
       resolve(db);
     };
     req.onerror = () => { dbPromise = null; reject(req.error); };
-  });
+  })).catch((err) => { dbPromise = null; throw err; });
   return dbPromise;
 }
 

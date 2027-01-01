@@ -5,7 +5,7 @@ import { isRetouch } from './retouch.js';
 import { saveAsset } from './store.js';
 import { follow } from './pen-ui.js';
 
-const PLACES = 'nx-402.windows.v1'; let places = {}; try { places = JSON.parse(localStorage.getItem(PLACES) || '{}') || {}; } catch { places = {}; }
+const PLACES = 'nx-eye.windows.v1'; let places = {}; try { places = JSON.parse(localStorage.getItem(PLACES) || '{}') || {}; } catch { places = {}; }
 const remember = () => { try { localStorage.setItem(PLACES, JSON.stringify(places)); } catch { /* storage unavailable */ } };
 
 /** A window you can drag by its head and resize by its corner. */

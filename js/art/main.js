@@ -35,7 +35,7 @@ import { copies, place, turnDir, Snap, rulerOf, rulerName, addRuler, upgradeGuid
 import { filmed, openTimelapse } from './timelapse.js';
 import { writePsd, readPsd, isPsd } from './psd.js';
 
-const SETTINGS = 'nx-402.paint.v1';
+const SETTINGS = 'nx-eye.paint.v1';
 const MOD_GRACE_MS = 300; // as in SAI: right after Ctrl+Z, a stroke must not become a layer move
 const paper = $('paper');
 const view = new View(paper, $('over'));
@@ -112,7 +112,7 @@ function syncFile() {
     const t = app.tabs.find((x) => x.id === b.dataset.tab); if (!t?.doc) continue; const m = modified(t); b.querySelector('.tab-dot').hidden = !m;
     b.title = `${t.name}, ${t.doc.width} × ${t.doc.height}\n${t.handle ? `File: ${t.handle.name}` : 'Not linked to a file'}${m ? '\nUnsaved changes' : ''}\nDouble click to rename`;
   }
-  document.title = app.tab ? `${modified(app.tab) ? '● ' : ''}${app.tab.board ? 'Collage board' : app.tab.name} - NX-402` : 'NX-402';
+  document.title = app.tab ? `${modified(app.tab) ? '● ' : ''}${app.tab.board ? 'Collage board' : app.tab.name} - nx-eye` : 'nx-eye';
 }
 function openTab({ name, width, height, prepare, document: ready, handle = null, stamp = 0, unsaved = false }) {
   const d = ready || new ArtDocument(width, height); prepare?.(d); const tab = { id: newId(), name: uniqueName(name || 'Untitled'), doc: d, place: null, handle, stamp, saved: unsaved ? -1 : d.rev };
@@ -854,7 +854,7 @@ registerCommand('addLinework', 'New linework layer', 'Layer');
 const ALWAYS = new Set(['zoomIn', 'zoomOut', 'zoom100', 'fit', 'rotateCw', 'rotateCcw', 'resetAngle', 'resetPosition', 'flipView', 'panUp', 'panDown', 'panLeft', 'panRight', 'togglePanels', 'fullscreen', 'shortcuts', 'hideSelection', 'grid', 'reference', 'second', 'tablet', 'swapSides', 'resetPanels', 'card:color', 'card:tools', 'card:brush', 'card:navigator', 'card:layers']);
 const TABS = new Set(['newCanvas', 'open', 'nextTab', 'prevTab', 'closeTab', 'collageBoard', 'shortcuts', 'palette', 'fullscreen', 'fromClipboard']);
 /** The collage board's own undo. The buttons and keys here act on whichever tab is in front. */
-const boardOf = () => { try { return app.tab?.frame?.contentWindow?.nx402Board || null; } catch { return null; } };
+const boardOf = () => { try { return app.tab?.frame?.contentWindow?.nxEyeBoard || null; } catch { return null; } };
 app.boardChanged = () => { if (app.tab?.board) syncHistory(); };
 /** A key pressed inside the board that belongs to the window. True when it was used. */
 app.boardKey = (e) => { const id = commandFor(comboOf(e)); if (!id || !TABS.has(id)) return false; run(id); return true; };
@@ -929,7 +929,7 @@ $('newDialog').addEventListener('close', () => {
 
 const stabilizerBar = slider({ label: 'Stabilizer', min: 0, max: STABILIZER_LEVELS.length - 1, def: STABILIZER_DEFAULT, title: 'Smooths the stroke. S levels are much stronger.', show: (v) => STABILIZER_LEVELS[v], get: () => state.stabilizer, set: (v) => { state.stabilizer = v; saveSettings(); } }); $('stabilizer').replaceWith(stabilizerBar);
 
-const THEME_KEY = 'nx-402.settings.v2'; // shared with the collage board
+const THEME_KEY = 'nx-eye.settings.v2'; // shared with the collage board
 function syncTheme() { const dark = document.documentElement.dataset.theme !== 'light'; $('themeIcon').textContent = dark ? 'light_mode' : 'dark_mode'; view.surround = getComputedStyle(document.documentElement).getPropertyValue('--bg-base').trim(); draw(); }
 $('theme').addEventListener('click', () => { const theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; document.documentElement.dataset.theme = theme; try { localStorage.setItem(THEME_KEY, JSON.stringify({ ...JSON.parse(localStorage.getItem(THEME_KEY) || '{}'), theme })); } catch { /* storage unavailable */ } for (const t of app.tabs) if (t.frame?.contentDocument) t.frame.contentDocument.documentElement.dataset.theme = theme; syncTheme(); });
 
@@ -958,7 +958,7 @@ async function start() {
   restoreWindows(extra);
   window.launchQueue?.setConsumer(async (p) => { if (p.files?.length) for (const h of p.files) await openFile(await h.getFile(), false, h); });
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).catch(() => {});
-  window.nx402 = { get doc() { return doc; }, app, view, state, flush, commands, run, whyNot }; // for tests and the console
+  window.nxEye = { get doc() { return doc; }, app, view, state, flush, commands, run, whyNot }; // for tests and the console
 }
 start();
 export { resize };

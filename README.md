@@ -1,4 +1,4 @@
-# NX-402
+# nx-eye
 
 Painting and paper-tear collage studio that runs entirely in the browser. Paint with layers and pressure-sensitive brushes, or lasso any part of a photo to get a torn-paper cutout, then arrange the cutouts on a canvas and export a transparent PNG.
 
@@ -30,7 +30,7 @@ Painting and paper-tear collage studio that runs entirely in the browser. Paint 
 
 Resizing the canvas keeps your composition centered.
 
-When installed on desktop you can also right-click an image in your file manager → *Open with → NX-402*.
+When installed on desktop you can also right-click an image in your file manager → *Open with → nx-eye*.
 
 ## Run locally
 
@@ -77,8 +77,9 @@ There are two separate caches.
 - The app asks the browser for persistent storage, so the browser won't evict it on its own.
 - **Clear cache** (in the history panel) deletes everything after a confirmation.
 - Sessions saved by the old single-file version are migrated automatically on first load.
+- Data saved under the former name (NX-402) is copied over on first load; the old copy is left untouched.
 
-> GitHub Pages serves all your repos from the same origin (`<you>.github.io`). Every cache and storage key here is prefixed with `nx-402`, so it won't collide with your other projects.
+> GitHub Pages serves all your repos from the same origin (`<you>.github.io`). Every cache and storage key here is prefixed with `nx-eye`, so it won't collide with your other projects.
 
 ## Project structure
 
@@ -113,7 +114,6 @@ js/
   pwa.js                SW registration, update prompt, install button
 icons/                  App icons (SVG + PNG, maskable, Apple touch)
 tools/
-  generate-icons.mjs    Generates the SVG and PNG icons (no dependencies)
   verify-precache.mjs   Checks sw.js lists every app file (also runs in CI)
 .github/workflows/
   deploy.yml            Builds & deploys to GitHub Pages
@@ -123,7 +123,7 @@ tools/
 
 - **Adding a file** (new JS module, CSS or icon): add it to `PRECACHE` in `sw.js`, otherwise it won't be available offline. `npm run verify` checks this, and the deploy fails if the list is out of date.
 - **Adding an icon** (Material Symbols): the font is loaded as a subset containing only the icons the app uses. Add the new icon's name to `icon_names=` in the font `<link>` in `index.html`, keeping the list in **alphabetical order**.
-- **Changing the logo**: edit the letters and colors in `tools/generate-icons.mjs`, then run `npm run icons` (it writes `icons/icon.svg` and the PNGs).
+- **Changing the logo**: replace `icons/icon.svg` and the PNGs in `icons/`, keeping the same file names and sizes.
 - `CACHE_VERSION` in `sw.js` only needs a bump if you deploy without the workflow and want to force a cache refresh.
 
 ## Paint (in progress)

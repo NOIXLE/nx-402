@@ -456,7 +456,7 @@ function initDragAndDrop() {
 // --- Copy, cut and paste (Ctrl+C / X / V) ---
 // Copying layers puts a marker on the system clipboard, so pasting always uses
 // whatever was copied last: these layers, or an image from anywhere else.
-const LAYERS_TYPE = 'application/x-nx402-layers';
+const LAYERS_TYPE = 'application/x-nxEye-layers';
 
 function initClipboard() {
   let marker = null;

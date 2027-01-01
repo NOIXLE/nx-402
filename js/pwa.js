@@ -55,7 +55,7 @@ function registerServiceWorker() {
         reg.update().catch(() => {});
       });
     } catch (err) {
-      console.warn('[NX-402] Service worker registration failed', err);
+      console.warn('[nx-eye] Service worker registration failed', err);
     }
   };
 
@@ -81,7 +81,7 @@ function setupInstallPrompt() {
   window.addEventListener('appinstalled', () => {
     deferred = null;
     els.btnInstallApp.classList.add('hidden-section');
-    showToast('NX-402 installed', 'success');
+    showToast('nx-eye installed', 'success');
   });
 }
 
@@ -98,7 +98,7 @@ function setupConnectivity() {
   });
 }
 
-// --- "Open with NX-402" from the OS (installed desktop PWA) ---
+// --- "Open with nx-eye" from the OS (installed desktop PWA) ---
 export function setupLaunchQueue(onFiles) {
   if (!('launchQueue' in window)) return;
   window.launchQueue.setConsumer(async (params) => {

@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "nx-402",
-  "short_name": "nx-402",
+  "name": "nx-eye",
+  "short_name": "nx-eye",
   "description": "Paint with pressure-sensitive brushes and layers, and build torn-paper collages. Works offline.",
   "lang": "en",
   "dir": "ltr",

@@ -21,7 +21,7 @@ const IDS = [
 
 export const els = Object.fromEntries(IDS.map((id) => {
   const node = document.getElementById(id);
-  if (!node) console.warn(`[NX-402] Missing element #${id}`);
+  if (!node) console.warn(`[nx-eye] Missing element #${id}`);
   return [id, node];
 }));
 

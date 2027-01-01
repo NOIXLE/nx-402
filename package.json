@@ -1,13 +1,12 @@
 {
-  "name": "nx-402",
-  "version": "2.10.0",
+  "name": "nx-eye",
+  "version": "2.11.0",
   "private": true,
   "description": "Painting and paper-tear collage studio. Installable, offline-first PWA with no build step.",
   "type": "module",
   "scripts": {
     "start": "npx --yes serve -l 8080 .",
     "verify": "node tools/verify-precache.mjs",
-    "test": "node tools/test-art.mjs",
-    "icons": "node tools/generate-icons.mjs"
+    "test": "node tools/test-art.mjs"
   }
 }

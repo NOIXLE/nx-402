@@ -4,7 +4,7 @@
 import { $, el, icon, clamp } from './app.js';
 import { follow } from './pen-ui.js';
 
-const STORE = 'nx-402.dock.v1'; const COLS = ['l1', 'l2', 'r2', 'r1']; const MIN = 168; const MAX = 480;
+const STORE = 'nx-eye.dock.v1'; const COLS = ['l1', 'l2', 'r2', 'r1']; const MIN = 168; const MAX = 480;
 /** Wide screens get the brush settings in a column of their own. */
 const standard = () => (innerWidth >= 1240
   ? { cols: { l1: ['color', 'tools'], l2: ['brush'], r2: [], r1: ['navigator', 'layers'] }, w: { l1: 214, l2: 236, r2: 236, r1: 240 }, h: {}, shut: {} }
