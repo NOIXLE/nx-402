@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "NX-402",
-  "short_name": "NX-402",
+  "name": "nx-402",
+  "short_name": "nx-402",
   "description": "Paint with pressure-sensitive brushes and layers, and build torn-paper collages. Works offline.",
   "lang": "en",
   "dir": "ltr",
