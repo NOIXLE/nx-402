@@ -15,8 +15,16 @@ export const BACKS = [['checker', 'Light squares'], ['checkerDark', 'Dark square
 
 /** Brings the guides of older paintings, with a single ruler, up to date. */
 export function upgradeGuides(g) {
-  if (g.rulers) return g; const { ruler } = g; delete g.ruler; g.rulers = ruler && ruler.type !== 'none' ? [{ ...ruler, id: 1, name: rulerName(ruler.type), visible: true }] : []; g.rulerId = g.rulers.length ? 1 : 0; return g;
+  if (!g.rulers) {
+    const { ruler } = g; delete g.ruler; g.rulers = ruler && ruler.type !== 'none' ? [{ ...ruler, id: 1, name: rulerName(ruler.type), visible: true }] : []; g.rulerId = g.rulers.length ? 1 : 0;
+  }
+  if (!Array.isArray(g.measures)) g.measures = [];
+  if (g.measureId == null) g.measureId = Math.max(0, ...g.measures.map((m) => m.id || 0));
+  if (g.measureScale === undefined) g.measureScale = null;
+  return g;
 }
+/** Moves a measurement line by (dx, dy). */
+export function moveMeasure(m, dx, dy) { return { ...m, x1: m.x1 + dx, y1: m.y1 + dy, x2: m.x2 + dx, y2: m.y2 + dy }; }
 /** Adds a ruler and puts it in use. */
 export function addRuler(g, type, w, h) {
   const id = Math.max(0, ...g.rulers.map((r) => r.id)) + 1; const base = rulerName(type); let name = base; for (let k = 2; g.rulers.some((r) => r.name === name); k++) name = `${base} ${k}`; const r = { ...defaultRuler(type, w, h), id, name, visible: true }; g.rulers = [...g.rulers, r]; g.rulerId = id; return r;

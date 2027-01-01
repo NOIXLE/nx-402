@@ -88,6 +88,23 @@ export function follow(e, { begin, move, end, wait = false, lifted = null, slop 
   for (const [t, f] of on3) window.addEventListener(t, f, true);
 }
 
+function nearestItem(box, item, from, axis, ev) {
+  const direct = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(item);
+  if (direct && box.contains(direct) && direct !== from) return direct;
+  const items = [...box.querySelectorAll(item)].filter((el) => el !== from);
+  if (!items.length) return null;
+  const pos = axis === 'y' ? ev.clientY : ev.clientX;
+  let best = null; let bestDist = Infinity;
+  for (const el of items) {
+    const r = el.getBoundingClientRect();
+    const a = axis === 'y' ? r.top : r.left;
+    const b = axis === 'y' ? r.bottom : r.right;
+    const dist = pos < a ? a - pos : pos > b ? pos - b : 0;
+    if (dist < bestDist) { bestDist = dist; best = el; }
+  }
+  return best;
+}
+
 /**
  * Reorders the entries of a list by dragging. item: selector of an entry. grip: part of it that drags at
  * once with a pen; elsewhere the pen holds for a moment first when the list can scroll.
@@ -101,8 +118,9 @@ export function sortable(box, { item, axis = 'y', grip = '', name, start, over, 
       wait: room && !(grip && e.target.closest(grip)), lifted: from,
       begin() { if (start?.(from) === false) return false; from.classList.add('dragged'); ghost = document.createElement('div'); ghost.className = 'drag-ghost'; ghost.textContent = name(from); (document.getElementById('app') || document.body).append(ghost); timer = setInterval(() => { if (edge) box[axis === 'y' ? 'scrollTop' : 'scrollLeft'] += edge; }, 16); return true; },
       move(ev) {
-        ghost.style.transform = `translate(${ev.clientX + 12}px, ${ev.clientY + 8}px)`; const r = box.getBoundingClientRect(); const [p, a, b] = axis === 'y' ? [ev.clientY, r.top, r.bottom] : [ev.clientX, r.left, r.right]; edge = p < a + 24 ? -7 : p > b - 24 ? 7 : 0;
-        clear(); const row = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(item); at = row && box.contains(row) && row !== from ? row : null; if (at) over(at, ev);
+        ghost.style.transform = `translate(${ev.clientX + 12}px, ${ev.clientY + 8}px)`; const r = box.getBoundingClientRect(); const [p, a, b] = axis === 'y' ? [ev.clientY, r.top, r.bottom] : [ev.clientX, r.left, r.right]; edge = p < a + 34 ? -8 : p > b - 34 ? 8 : 0;
+        clear(); const overSelf = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(item) === from;
+        at = overSelf ? null : nearestItem(box, item, from, axis, ev); if (at) over(at, ev);
       },
       end(ev, ok) { clearInterval(timer); ghost.remove(); from.classList.remove('dragged'); drop(from, ok ? at : null); clear(); }
     });

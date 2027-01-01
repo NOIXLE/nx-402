@@ -200,10 +200,6 @@ export function initLayersPanel() {
   let below = false;
   const clearMarks = () => list.querySelectorAll('.drop-above, .drop-below, .drop-into')
     .forEach((r) => r.classList.remove('drop-above', 'drop-below', 'drop-into'));
-  const isBelow = (e, row) => {
-    const r = row.getBoundingClientRect();
-    return e.clientY > r.top + r.height / 2;
-  };
 
   let from = null;
   sortable(list, {
@@ -213,9 +209,12 @@ export function initLayersPanel() {
     start(row) { if (row.querySelector('.layer-rename')) return false; from = rowTarget(row); return true; },
     clear: clearMarks,
     over(row, e) {
-      below = isBelow(e, row);
-      const into = row.dataset.group != null && from.groupId == null;
-      row.classList.add(!below ? 'drop-above' : into ? 'drop-into' : 'drop-below');
+      const r = row.getBoundingClientRect();
+      const y = (e.clientY - r.top) / r.height;
+      const isGroup = row.dataset.group != null && from.groupId == null;
+      const into = isGroup && y > 0.3 && y < 0.7;
+      below = y >= 0.5;
+      row.classList.add(into ? 'drop-into' : !below ? 'drop-above' : 'drop-below');
     },
     drop(_, row) {
       if (!row) return;

@@ -6,7 +6,7 @@
 .mode-switch {
   display: inline-flex;
   padding: 3px;
-  border-radius: var(--radius-pill);
+  border-radius: 9px;
   background: var(--surface-elevated);
   border: 1px solid var(--border-hairline);
   gap: 2px;
@@ -14,7 +14,7 @@
 .mode-btn {
   display: inline-flex; align-items: center; gap: 5px;
   height: 26px; padding: 0 11px;
-  border-radius: var(--radius-pill);
+  border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
@@ -34,7 +34,7 @@ a.mode-btn { text-decoration: none; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   height: 32px; padding: 0 12px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border-hairline);
   background-color: var(--surface-elevated);
   color: var(--text-primary);
@@ -80,7 +80,7 @@ kbd {
   gap: 7px;
   height: 52px;
   padding: 4px 10px 4px 5px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--border-hairline);
   background: var(--surface-elevated);
   color: var(--text-secondary);
@@ -180,12 +180,12 @@ input[type="range"]::-moz-range-thumb {
 /* --- Tool selector --- */
 .tool-segment {
   display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px;
-  border-radius: var(--radius-pill);
+  border-radius: 8px;
   background: var(--surface-elevated); border: 1px solid var(--border-hairline);
 }
 .seg-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  height: 30px; border-radius: var(--radius-pill);
+  height: 30px; border-radius: 6px;
   border: 1px solid transparent; background: transparent;
   color: var(--text-secondary); font-size: 12px; font-weight: 500; cursor: pointer;
   transition: all 0.16s var(--ease-out);
@@ -218,7 +218,7 @@ input[type="range"]::-moz-range-thumb {
 /* --- Canvas background swatches --- */
 .bg-swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
 .bg-swatch {
-  height: 28px; border-radius: 8px;
+  height: 28px; border-radius: 6px;
   border: 1.5px solid var(--border-hairline);
   cursor: pointer; position: relative; overflow: hidden;
   transition: transform 0.14s var(--ease-out), border-color 0.14s var(--ease-out);
@@ -235,6 +235,7 @@ input[type="range"]::-moz-range-thumb {
 /* --- Layers list --- */
 .layers-list { display: flex; flex-direction: column; gap: 6px; }
 .layer-row {
+  position: relative;
   display: flex; align-items: center; gap: 6px;
   padding: 6px 7px; border-radius: var(--radius-sm);
   background: var(--surface-elevated); border: 1px solid var(--border-hairline);
@@ -243,8 +244,12 @@ input[type="range"]::-moz-range-thumb {
 .layer-row:hover { border-color: var(--border-strong); }
 .layer-row.selected { border-color: var(--accent); background: var(--accent-soft); }
 .layer-row.in-group { margin-left: 16px; }
-.layer-row.drop-above { box-shadow: 0 -3px 0 -1px var(--accent); }
-.layer-row.drop-below { box-shadow: 0 3px 0 -1px var(--accent); }
+.layer-row.drop-above::after, .layer-row.drop-below::after {
+  content: ""; position: absolute; left: 2px; right: 2px; height: 3px; border-radius: 99px;
+  background: var(--accent); pointer-events: none; z-index: 4;
+}
+.layer-row.drop-above::after { top: -4.5px; }
+.layer-row.drop-below::after { bottom: -4.5px; }
 .layer-row.drop-into { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .group-icon { color: var(--accent); display: flex; align-items: center; }
 .group-icon .material-symbols-outlined { font-size: 18px; }
@@ -368,7 +373,7 @@ input[type="range"]::-moz-range-thumb {
 .status-dot.offline { background: var(--warning); }
 .rot-pill {
   font-size: 11px; font-weight: 500; color: var(--text-secondary);
-  padding: 0 8px; height: 26px; border-radius: var(--radius-pill);
+  padding: 0 8px; height: 26px; border-radius: 6px;
   border: none; background: transparent; cursor: pointer;
   font-variant-numeric: tabular-nums;
 }
@@ -376,7 +381,7 @@ input[type="range"]::-moz-range-thumb {
 
 /* --- Drop zone content --- */
 .empty-icon-box {
-  width: 58px; height: 58px; border-radius: 16px;
+  width: 58px; height: 58px; border-radius: 12px;
   background: var(--accent-soft); border: 1px solid var(--accent-border);
   color: var(--accent); display: flex; align-items: center; justify-content: center;
 }
@@ -393,7 +398,7 @@ input[type="range"]::-moz-range-thumb {
 }
 .toast {
   display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px;
-  border-radius: var(--radius-pill);
+  border-radius: 9px;
   background-color: var(--surface-glass-strong);
   backdrop-filter: blur(32px) saturate(150%);
   -webkit-backdrop-filter: blur(32px) saturate(150%);
@@ -411,7 +416,7 @@ input[type="range"]::-moz-range-thumb {
 .toast.error .toast-dot { background: var(--danger); }
 .toast.has-action { pointer-events: auto; padding-right: 6px; }
 .toast-action {
-  height: 24px; padding: 0 10px; border-radius: var(--radius-pill);
+  height: 24px; padding: 0 10px; border-radius: 6px;
   border: none; background: var(--accent); color: #fff;
   font-size: 11.5px; font-weight: 600; cursor: pointer;
 }

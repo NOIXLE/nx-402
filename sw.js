@@ -62,6 +62,7 @@ const PRECACHE = [
   'js/art/tip.js',
   'js/art/lines.js',
   'js/art/linework.js',
+  'js/art/measure.js',
   'js/art/keys.js',
   'js/art/tools.js',
   'js/art/text.js',

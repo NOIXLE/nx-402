@@ -10,7 +10,7 @@ import { blendBuffer } from './blend.js';
 import { renderLines, mapLines } from './lines.js';
 import { effectReach, paintUnder, paintInside } from './effects.js';
 import { FILTERS, runFilter } from './filters.js';
-import { moveRuler } from './guides.js';
+import { moveRuler, moveMeasure } from './guides.js';
 
 const PX = TILE * TILE;
 const UNDO_STEPS = 100;
@@ -183,6 +183,16 @@ export class ArtDocument {
     this.push({ type: 'rulers', rulers, rulerId, tag, name: this.note || 'Ruler' }); return result;
   }
 
+  /** Changes the measurements as one undo step. fn(guides) may edit them in place. */
+  changeMeasures(fn, tag = null) {
+    this.endPixels(); const g = this.guides;
+    const measures = structuredClone(g.measures || []); const measureId = g.measureId || 0; const measureScale = g.measureScale ? structuredClone(g.measureScale) : null;
+    g.measures = structuredClone(measures); g.measureId = measureId; g.measureScale = measureScale ? structuredClone(measureScale) : null;
+    const result = fn(g);
+    const top = this.undoStack.at(-1); if (tag && top?.tag === tag && !this.redoStack.length) { this.rev = ++this.revs; return result; }
+    this.push({ type: 'measures', measures, measureId, measureScale, tag, name: this.note || 'Measure' }); return result;
+  }
+
   /** Ends the merging of repeated changes (call when a slider is released). */
   settle() { const top = this.undoStack.at(-1); if (top) top.tag = null; }
 
@@ -198,6 +208,7 @@ export class ArtDocument {
   applyStep(step) {
     if (step.type === 'group') return { type: 'group', steps: step.steps.map((s) => this.applyStep(s)).reverse() };
     if (step.type === 'rulers') { const g = this.guides; const now = { type: 'rulers', rulers: g.rulers, rulerId: g.rulerId }; g.rulers = step.rulers; g.rulerId = step.rulerId; return now; }
+    if (step.type === 'measures') { const g = this.guides; const now = { type: 'measures', measures: g.measures || [], measureId: g.measureId || 0, measureScale: g.measureScale || null }; g.measures = step.measures; g.measureId = step.measureId; g.measureScale = step.measureScale; return now; }
     if (step.type === 'pixels') return { type: 'pixels', raster: step.raster, tiles: this.swapTiles(step.raster, step.tiles) };
     const now = this.listState();
     Object.assign(this, step.state);
@@ -567,7 +578,16 @@ export class ArtDocument {
   }
 
   resizeCanvas(width, height, dx, dy) {
-    if (this.guides?.rulers?.length && (dx || dy)) { this.together(() => { this.changeRulers((g) => { g.rulers = g.rulers.map((r) => moveRuler(r, dx, dy)); }); this.cropTo(width, height, dx, dy); }); this.dirty.clear(); this.dirtyAll(); } else this.cropTo(width, height, dx, dy);
+    const hasR = this.guides?.rulers?.length;
+    const hasM = this.guides?.measures?.length;
+    if ((hasR || hasM) && (dx || dy)) {
+      this.together(() => {
+        if (hasR) this.changeRulers((g) => { g.rulers = g.rulers.map((r) => moveRuler(r, dx, dy)); });
+        if (hasM) this.changeMeasures((g) => { g.measures = g.measures.map((m) => moveMeasure(m, dx, dy)); });
+        this.cropTo(width, height, dx, dy);
+      });
+      this.dirty.clear(); this.dirtyAll();
+    } else this.cropTo(width, height, dx, dy);
   }
   /** A bigger canvas brings back the paint that was outside. */
   cropTo(width, height, dx, dy) {

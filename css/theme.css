@@ -5,10 +5,10 @@
 :root {
   --font-sans: "Google Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --radius-xs: 6px;
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 18px;
+  --radius-xs: 4px;
+  --radius-sm: 7px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
   --radius-pill: 9999px;
   --success: #22c55e;
   --danger: #ef4444;
@@ -24,15 +24,15 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg-base: #1c222c;
+  --bg-base: #1d2229;
   --accent: #3b82f6;
   --accent-hover: #2563eb;
   --accent-soft: rgba(59, 130, 246, 0.14);
   --accent-border: rgba(59, 130, 246, 0.42);
 
-  --surface-glass: rgba(38, 46, 59, 0.78);
-  --surface-glass-strong: rgba(38, 46, 59, 0.94);
-  --surface-elevated: rgba(53, 63, 80, 0.72);
+  --surface-glass: rgba(40, 46, 56, 0.78);
+  --surface-glass-strong: rgba(40, 46, 56, 0.94);
+  --surface-elevated: rgba(55, 63, 76, 0.72);
   --surface-hover: rgba(255, 255, 255, 0.06);
 
   --border-hairline: rgba(255, 255, 255, 0.09);
@@ -47,7 +47,7 @@
   --hover-dot: rgba(255, 255, 255, 0.03);
   --grid-dot-a: rgba(255, 255, 255, 0.05);
   --grid-dot-b: rgba(255, 255, 255, 0.018);
-  --card-bg: #2a323f;
+  --card-bg: #2b323d;
 
   --slider-track: rgba(255, 255, 255, 0.14);
   --toggle-off: rgba(255, 255, 255, 0.18);

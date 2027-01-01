@@ -11,6 +11,7 @@ import { startTransform } from './transform-mode.js';
 import { textLayerAt, editText, newText, moveText, pathAction } from './text.js';
 import { tear, TEAR_FIELDS } from './collage.js';
 import { linePen, lineEdit, lineOverlay } from './linework.js';
+import { MEASURE_FIELDS, measureDown } from './measure.js';
 import { slider, segments } from './controls.js';
 
 const R = (key, label, min, max, value, unit = '') => ({ key, label, type: 'range', min, max, value, unit });
@@ -170,6 +171,7 @@ export const CANVAS_TOOLS = [
   { id: 'linepen', name: 'Linework pen', icon: 'line_curve', key: 'shift+p', fields: [C('how', 'Draw', [['free', 'Freehand'], ['points', 'Point by point']], 'free'), R('size', 'Size', 1, 200, 8, ' px'), R('min', 'Min size', 0, 100, 10, '%'), R('smooth', 'Smoothing', 0.3, 8, 1.2), B('taper', 'Thin ends', false)], down: linePen, tip: 'Lines stay editable. Point by point: click each point, then Enter or click the last one again. Click the first one to close the shape.' },
   { id: 'lineedit', name: 'Edit linework', icon: 'conversion_path', key: 'shift+o', ownKeys: true, overlay: lineOverlay, fields: [C('how', 'Action', [['points', 'Move points'], ['pressure', 'Thickness at a point'], ['line', 'Select and move lines'], ['cut', 'Cut a line'], ['trim', 'Erase to the crossings'], ['join', 'Join two ends'], ['style', 'Apply size and color'], ['delete', 'Delete a line']], 'points')], down: lineEdit, tip: 'Drag a point, or drag the line to add one. Select: click a line, Shift + click for more, or drag a box around them; then drag to move them all, or press Delete. Alt + click removes a point, Shift + click makes it a corner. Thickness: drag up or down. Join: drag from the end of a line to another end. Erase to the crossings: click the piece you do not want.' },
   { id: 'text', name: 'Text', icon: 'title', key: 't', fields: [], custom: 'text', tip: 'Click to write, or click existing text to edit it', down(p) { if (app.state.drawPath && app.doc.active?.text) return pathAction(p); const l = textLayerAt(p); if (l) editText(l); else newText(p); return null; } },
+  { id: 'measure', name: 'Measure', icon: 'square_foot', key: 'shift+u', fields: MEASURE_FIELDS, custom: 'measure', tip: 'Drag across something to measure it and set a label. Hold Shift to snap 15°. Double-click a label to edit, Del to remove.', down: measureDown },
   { id: 'tear', name: 'Torn cut', icon: 'content_cut', key: 'shift+c', fields: TEAR_FIELDS, custom: 'tear', tip: 'Circle something: it is torn out like paper and becomes a collage piece', down: freehand((pts) => tear(pts, opt())) },
   { id: 'arrange', name: 'Arrange collage', icon: 'near_me', key: 'shift+a', fields: [], arrange: true, tip: 'Drag a piece to move it, right drag to turn it. In a collage folder the piece you grab comes to the front.', down: arrange },
   { id: 'crop', name: 'Crop and straighten', icon: 'crop', key: 'shift+r', fields: [], tip: 'Drag a box, or click to start with the whole canvas. Then adjust it and press Enter.',
