@@ -8,7 +8,12 @@ import { saveAsset } from './store.js';
 const KEEP = 12; let recent = [];
 export const canSave = () => typeof window.showSaveFilePicker === 'function';
 export const canOpen = () => typeof window.showOpenFilePicker === 'function';
-const PSD = [{ description: 'Photoshop document', accept: { 'image/vnd.adobe.photoshop': ['.psd'] } }];
+const SAVE = {
+  psd: { description: 'Photoshop document', accept: { 'image/vnd.adobe.photoshop': ['.psd'] } },
+  png: { description: 'PNG picture', accept: { 'image/png': ['.png'] } },
+  jpg: { description: 'JPEG picture', accept: { 'image/jpeg': ['.jpg', '.jpeg'] } },
+  webp: { description: 'WebP picture', accept: { 'image/webp': ['.webp'] } }
+};
 const IMAGES = [{ description: 'Pictures and PSD', accept: { 'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.avif'], 'image/vnd.adobe.photoshop': ['.psd'] } }];
 const cancelled = (err) => err?.name === 'AbortError';
 
@@ -21,8 +26,11 @@ export async function remember(handle) {
 export async function pickFiles() {
   try { const list = await window.showOpenFilePicker({ multiple: true, types: IMAGES, id: 'paint' }); return await Promise.all(list.map(async (handle) => ({ handle, file: await handle.getFile() }))); } catch (err) { if (cancelled(err)) return []; throw err; }
 }
-/** Asks where to save. Null when cancelled. */
-export async function pickPlace(name) { try { return await window.showSaveFilePicker({ suggestedName: name, types: PSD, id: 'paint' }); } catch (err) { if (cancelled(err)) return null; throw err; } }
+/** Asks where to save and as what; the type of `name` is offered first. `only` limits the types. Null when cancelled. */
+export async function pickPlace(name, only = '') {
+  const ext = name.split('.').pop().toLowerCase().replace('jpeg', 'jpg'); const types = only ? [SAVE[only]] : [SAVE[ext], ...Object.keys(SAVE).filter((k) => k !== ext).map((k) => SAVE[k])].filter(Boolean);
+  try { return await window.showSaveFilePicker({ suggestedName: name, types, excludeAcceptAllOption: true, id: 'paint' }); } catch (err) { if (cancelled(err)) return null; throw err; }
+}
 /** Pictures that can be saved back in their own format. */
 const FORMATS = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
 export const formatOf = (name) => FORMATS[/\.([^.]+)$/.exec(name || '')?.[1].toLowerCase()] || null;
@@ -40,5 +48,5 @@ export async function write(handle, bytes) { const w = await handle.createWritab
 export function openRecent(open) {
   const day = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   const go = async (r) => { closePanel(); try { if (!await allowed(r.handle, 'read')) { app.toast('The browser needs your permission to read that file', 'warn'); return; } await open(await r.handle.getFile(), r.handle); } catch (err) { console.error('[Paint] recent file', err); app.toast(`"${r.name}" could not be opened. It may have been moved or deleted.`, 'error'); } };
-  openPanel({ id: 'recent', title: 'Recent files', rows: recent.length ? [el('div', { class: 'history' }, ...recent.map((r) => el('button', { type: 'button', onclick: () => go(r) }, r.name, el('small', {}, day(r.at)))))] : [el('p', { class: 'tip' }, canOpen() ? 'Files you open or save as PSD will be listed here.' : 'This browser cannot reopen files by itself. Chrome and Edge can.')], buttons: recent.length ? [['Clear list', () => { recent = []; saveAsset({ id: 'recent', type: 'recent', list: [] }).catch(() => {}); openRecent(open); }]] : [] });
+  openPanel({ id: 'recent', title: 'Recent files', rows: recent.length ? [el('div', { class: 'history' }, ...recent.map((r) => el('button', { type: 'button', onclick: () => go(r) }, r.name, el('small', {}, day(r.at)))))] : [el('p', { class: 'tip' }, canOpen() ? 'Files you open or save will be listed here.' : 'This browser cannot reopen files by itself. Chrome and Edge can.')], buttons: recent.length ? [['Clear list', () => { recent = []; saveAsset({ id: 'recent', type: 'recent', list: [] }).catch(() => {}); openRecent(open); }]] : [] });
 }

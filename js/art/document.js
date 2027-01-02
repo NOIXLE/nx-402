@@ -16,6 +16,7 @@ const PX = TILE * TILE;
 const UNDO_STEPS = 100;
 const UNDO_BYTES = 600 * 1024 * 1024;
 const COVER = 2000; // cached tiles, 64 KB each
+const REACH = 8000; // how far past the canvas paint is kept, unless the canvas itself is bigger
 /** What decides how an entry looks. The rest (name, locks…) never needs a redraw. */
 const LOOK = ['id', 'kind', 'parent', 'visible', 'opacity', 'mode', 'clip', 'adjust', 'mask', 'maskOn', 'fx', 'raster'];
 const alike = (a, b) => LOOK.every((k) => a[k] === b[k]);
@@ -70,7 +71,7 @@ export class ArtDocument {
     return {
       id, kind: 'layer', name: `${folder ? 'Folder' : 'Layer'} ${id}`, parent: 0, visible: true, opacity: 1, mode: folder ? 'pass' : 'normal', clip: false,
       lockAlpha: false, lockPaint: false, lockMove: false, locked: false, source: false, adjust: null, mask: null, maskOn: true, fx: null, text: null, lines: null, open: true, collage: false,
-      /** Paint moved outside the canvas: a raster three canvases wide and tall, with the canvas in the middle. Never changed, only replaced. */
+      /** Paint outside the canvas: a raster with the same margin left and right, and above and below, so the canvas is in its middle (see margins). Never changed, only replaced. */
       beyond: null,
       raster: folder ? null : new Raster(this.width, this.height), ...props
     };
@@ -489,15 +490,44 @@ export class ArtDocument {
     return this.endPixels();
   }
 
-  /** A layer's paint together with what lies outside the canvas, on one big raster with the canvas in the middle. */
-  wide(l, dx = 0, dy = 0) {
-    const { width: W, height: H } = this; const big = new Raster(W * 3, H * 3); if (l.beyond) big.blit(l.beyond, dx, dy); return big.blit(l.raster, W + dx, H + dy);
+  /** Where the canvas starts inside a raster that also holds what is around it. */
+  margins(big, W = this.width, H = this.height) { return [(big.width - W) / 2, (big.height - H) / 2]; }
+  /** An empty raster for a W × H canvas, with room for `box` (canvas px) and at least one canvas around it. */
+  room(box = null, W = this.width, H = this.height) {
+    const side = (size, lo, hi) => Math.min(Math.max(size, REACH), Math.max(size, Math.ceil(-lo), Math.ceil(hi - size)));
+    const [x0, y0, x1, y1] = box || [0, 0, W, H];
+    return new Raster(W + 2 * side(W, x0, x1), H + 2 * side(H, y0, y1));
+  }
+  /** The box of all of a layer's paint, inside and outside the canvas, in canvas px. Null when empty. */
+  extent(l) {
+    const a = l.raster.bounds(); if (!l.beyond) return a;
+    const [mx, my] = this.margins(l.beyond); const f = l.beyond.bounds()?.map((v, i) => v - (i % 2 ? my : mx));
+    if (!a || !f) return a || f || null;
+    return [Math.min(a[0], f[0]), Math.min(a[1], f[1]), Math.max(a[2], f[2]), Math.max(a[3], f[3])];
+  }
+  /** A layer's paint together with what lies outside the canvas, moved by (dx, dy), on one big raster
+   * around a W × H canvas. */
+  wide(l, dx = 0, dy = 0, W = this.width, H = this.height) {
+    const b = this.extent(l); const big = this.room(b && [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy], W, H); const [mx, my] = this.margins(big, W, H);
+    if (l.beyond) { const [ox, oy] = this.margins(l.beyond); big.blit(l.beyond, mx - ox + dx, my - oy + dy); }
+    return big.blit(l.raster, mx + dx, my + dy);
   }
   /** The opposite: what is inside the canvas, and the rest (null when nothing is outside). Empties the middle of `big`. */
-  split(big) {
-    const { width: W, height: H } = this; const raster = new Raster(W, H).blit(big, -W, -H); raster.prune();
-    big.forRect(W, H, W * 2, H * 2, false, (t, tx, ty, ax, ay, bx, by) => { for (let y = ay; y < by; y++) { const i = ((y & 63) * TILE + (ax & 63)) * 4; t.fill(0, i, i + (bx - ax) * 4); } }); big.prune();
+  split(big, W = this.width, H = this.height) {
+    const [mx, my] = this.margins(big, W, H); const raster = new Raster(W, H).blit(big, -mx, -my); raster.prune();
+    big.forRect(mx, my, mx + W, my + H, false, (tile, tx, ty, ax, ay, bx, by) => {
+      const t = tile === SOLID ? big.mine(tileKey(tx, ty)) : tile; // the shared white tile is never written to
+      for (let y = ay; y < by; y++) { const i = ((y & 63) * TILE + (ax & 63)) * 4; t.fill(0, i, i + (bx - ax) * 4); }
+    });
+    big.prune();
     return { raster, beyond: big.tiles.size ? big : null };
+  }
+  /** A w × h picture with its corner at (x, y), which may reach past the canvas: nothing is cut off.
+   * write(raster, x, y) puts it there. Returns what a layer needs: { raster, beyond }. */
+  placed(x, y, w, h, write) {
+    if (x >= 0 && y >= 0 && x + w <= this.width && y + h <= this.height) { const raster = new Raster(this.width, this.height); write(raster, x, y); return { raster, beyond: null }; }
+    const big = this.room([x, y, x + w, y + h]); const [mx, my] = this.margins(big); write(big, x + mx, y + my);
+    return this.split(big);
   }
 
   /** Shifts whole pixels of a raster; what leaves it is lost (see wide). */
@@ -566,42 +596,52 @@ export class ArtDocument {
   }
 
   /** Rebuilds every raster with `fn(raster) → raster` and a new canvas size. One undo step.
-   * `at(x, y)` says where a point ends up, so linework stays sharp and editable. */
-  remake(width, height, fn, text = null, at = null, scale = 1) {
+   * `at(x, y)` says where a point ends up, so linework stays sharp and editable.
+   * `pixels(layer, oldWidth, oldHeight) → { raster, beyond }` does a layer's own paint, to keep what is
+   * outside the canvas; without it that is cut off. */
+  remake(width, height, fn, text = null, at = null, scale = 1, pixels = null) {
     this.change(() => {
       const old = [this.width, this.height]; const make = (r) => (r ? fn(r, ...old) : null);
-      this.layers = this.layers.map((l) => { const lines = l.lines && at ? mapLines(l.lines, (x, y) => at(x, y, ...old), scale) : null; return { ...l, raster: lines ? renderLines(lines, width, height) : make(l.raster), mask: make(l.mask), beyond: null, text: l.text && text ? text(l.text) : null, lines }; });
+      this.layers = this.layers.map((l) => {
+        const lines = l.lines && at ? mapLines(l.lines, (x, y) => at(x, y, ...old), scale) : null;
+        const paint = lines ? { raster: renderLines(lines, width, height), beyond: null } : l.raster && pixels ? pixels(l, ...old) : { raster: make(l.raster), beyond: null };
+        return { ...l, ...paint, mask: make(l.mask), text: l.text && text ? text(l.text) : null, lines };
+      });
       this.selection = make(this.selection); if (this.selection && !this.selection.tiles.size) this.selection = null;
       this.width = width; this.height = height;
     });
     this.dirty.clear(); this.dirtyAll();
   }
 
-  resizeCanvas(width, height, dx, dy) {
+  /** Changes the canvas size, moving the picture by (dx, dy). Paint that no longer fits is kept outside
+   * the canvas, unless `keep` is false (cropping). */
+  resizeCanvas(width, height, dx, dy, { keep = true } = {}) {
     const hasR = this.guides?.rulers?.length;
     const hasM = this.guides?.measures?.length;
     if ((hasR || hasM) && (dx || dy)) {
       this.together(() => {
         if (hasR) this.changeRulers((g) => { g.rulers = g.rulers.map((r) => moveRuler(r, dx, dy)); });
         if (hasM) this.changeMeasures((g) => { g.measures = g.measures.map((m) => moveMeasure(m, dx, dy)); });
-        this.cropTo(width, height, dx, dy);
+        this.cropTo(width, height, dx, dy, keep);
       });
       this.dirty.clear(); this.dirtyAll();
-    } else this.cropTo(width, height, dx, dy);
+    } else this.cropTo(width, height, dx, dy, keep);
   }
   /** A bigger canvas brings back the paint that was outside. */
-  cropTo(width, height, dx, dy) {
-    this.remake(width, height, (r, ow, oh) => {
-      const out = new Raster(width, height); const l = this.layers.find((x) => x.raster === r && x.beyond);
-      if (l) out.blit(l.beyond, dx - ow, dy - oh); out.blit(r, dx, dy);
-      out.prune(); return out;
-    }, (t) => movedText(t, dx, dy), (x, y) => [x + dx, y + dy]);
+  cropTo(width, height, dx, dy, keep = true) {
+    const move = (r) => { const out = new Raster(width, height).blit(r, dx, dy); out.prune(); return out; };
+    this.remake(width, height, move, (t) => movedText(t, dx, dy), (x, y) => [x + dx, y + dy], 1, (l) => {
+      if (keep) return this.split(this.wide(l, dx, dy, width, height), width, height);
+      const out = new Raster(width, height); if (l.beyond) { const [ox, oy] = this.margins(l.beyond); out.blit(l.beyond, dx - ox, dy - oy); }
+      out.blit(l.raster, dx, dy); out.prune(); return { raster: out, beyond: null };
+    });
   }
 
   /** how: 'h' or 'v' mirror, 'cw' or 'ccw' quarter turn. */
   turnCanvas(how) {
     const side = how === 'cw' || how === 'ccw';
-    this.remake(side ? this.height : this.width, side ? this.width : this.height, (r, w, h) => turned(r, w, h, how), null, (x, y, w, h) => ({ h: [w - x, y], v: [x, h - y], cw: [h - y, x], ccw: [y, w - x] }[how]));
+    this.remake(side ? this.height : this.width, side ? this.width : this.height, (r, w, h) => turned(r, w, h, how), null, (x, y, w, h) => ({ h: [w - x, y], v: [x, h - y], cw: [h - y, x], ccw: [y, w - x] }[how]), 1,
+      (l, w, h) => ({ raster: turned(l.raster, w, h, how), beyond: l.beyond ? turned(l.beyond, l.beyond.width, l.beyond.height, how) : null }));
   }
 
   // --- Compositing --------------------------------------------------------------

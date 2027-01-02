@@ -50,7 +50,7 @@ export function startCrop(box = null) {
     },
     apply() {
       const W = Math.round(x1 - x0); const H = Math.round(y1 - y0); if (W < 16 || H < 16 || W > 8000 || H > 8000) { app.toast('The result must measure from 16 to 8000 px per side', 'warn'); return; }
-      if (!deg) { const dx = -Math.round(x0); const dy = -Math.round(y0); if (dx || dy || W !== doc.width || H !== doc.height) { doc.resizeCanvas(W, H, dx, dy); app.sized(); } return; }
+      if (!deg) { const dx = -Math.round(x0); const dy = -Math.round(y0); if (dx || dy || W !== doc.width || H !== doc.height) { doc.resizeCanvas(W, H, dx, dy, { keep: false }); app.sized(); } return; }
       const place = (x, y) => { const [a, b] = turn([x, y], -rad()); return [a - x0, b - y0]; };
       doc.remake(W, H, (r) => { const out = new Raster(W, H); const b = r.bounds(); if (b) drawQuad(out, lift(r, b), [place(b[0], b[1]), place(b[2], b[1]), place(b[2], b[3]), place(b[0], b[3])]); out.trim().prune(); return out; }, null, place); app.sized();
     }

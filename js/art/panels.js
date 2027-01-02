@@ -138,14 +138,28 @@ const good = (...v) => { if (v.every((n) => Number.isFinite(n) && n >= 16 && n <
 export function openCanvasSize() {
   const { doc } = app; const [w, wr] = num('W', doc.width); const [h, hr] = num('H', doc.height); let ax = 0.5; let ay = 0.5;
   const grid = el('div', { class: 'anchor', role: 'group', 'aria-label': 'Where the picture stays' }, ...[0, 0.5, 1].flatMap((y) => [0, 0.5, 1].map((x) => { const b = el('button', { type: 'button', 'aria-label': `${['Top', 'Middle', 'Bottom'][y * 2]} ${['left', 'center', 'right'][x * 2]}`, 'aria-pressed': String(x === ax && y === ay) }); b.addEventListener('click', () => { ax = x; ay = y; for (const k of grid.children) k.setAttribute('aria-pressed', String(k === b)); }); return b; })));
-  openPanel({ id: 'size', title: 'Canvas size', rows: [el('div', { class: 'size-row' }, wr, hr), grid, el('p', { class: 'tip' }, 'Paint outside the new size is cut off.')], buttons: [['Cancel', closePanel], ['Apply', () => { const W = Math.round(+w.value); const H = Math.round(+h.value); if (!good(W, H)) return; closePanel(); resize(W, H, Math.round((W - doc.width) * ax), Math.round((H - doc.height) * ay)); }, 'btn-primary']] });
+  openPanel({ id: 'size', title: 'Canvas size', rows: [el('div', { class: 'size-row' }, wr, hr), grid, el('p', { class: 'tip' }, 'Layers are not cut: what falls outside is kept. Move the layer or enlarge the canvas to see it.')], buttons: [['Cancel', closePanel], ['Apply', () => { const W = Math.round(+w.value); const H = Math.round(+h.value); if (!good(W, H)) return; closePanel(); resize(W, H, Math.round((W - doc.width) * ax), Math.round((H - doc.height) * ay)); }, 'btn-primary']] });
 }
 export function resize(w, h, dx, dy) { app.doc.resizeCanvas(w, h, dx, dy); app.sized(); }
 export function openImageSize() {
-  const { doc } = app; const [w, wr] = num('W', doc.width); const [h, hr] = num('H', doc.height); const k = doc.width / doc.height; w.addEventListener('input', () => { h.value = Math.round(w.value / k); }); h.addEventListener('input', () => { w.value = Math.round(h.value * k); });
+  const { doc } = app; const [w, wr] = num('W', doc.width); const [h, hr] = num('H', doc.height); let k = doc.width / doc.height; let linked = true;
+  w.addEventListener('input', () => { if (linked) h.value = Math.round(w.value / k); }); h.addEventListener('input', () => { if (linked) w.value = Math.round(h.value * k); });
   let how = 'cubic';
-  openPanel({ id: 'size', title: 'Image size', rows: [el('div', { class: 'size-row' }, wr, hr), fieldRow({ type: 'choice', label: 'Pixels', options: [['cubic', 'Smooth'], ['linear', 'Soft'], ['nearest', 'Hard']] }, () => how, (v) => { how = v; }), el('p', { class: 'tip' }, 'Scales the whole painting. Proportions are kept. Text becomes pixels.')], buttons: [['Cancel', closePanel], ['Apply', () => { const W = Math.round(+w.value); const H = Math.round(+h.value); if (!good(W, H)) return; closePanel(); const sx = W / doc.width; const sy = H / doc.height;
-    doc.remake(W, H, (r) => { const out = new Raster(W, H); const b = r.bounds(); if (b) drawQuad(out, lift(r, b), [[b[0] * sx, b[1] * sy], [b[2] * sx, b[1] * sy], [b[2] * sx, b[3] * sy], [b[0] * sx, b[3] * sy]], how); out.trim().prune(); return out; }, null, (x, y) => [x * sx, y * sy], Math.sqrt(sx * sy)); app.sized(); }, 'btn-primary']] });
+  // Ticking it again keeps the proportions typed by then, not the ones from before
+  const link = fieldRow({ type: 'check', label: 'Keep aspect ratio' }, () => linked, (v) => { linked = v; if (v && +w.value > 0 && +h.value > 0) k = w.value / h.value; });
+  openPanel({ id: 'size', title: 'Image size', rows: [el('div', { class: 'size-row' }, wr, hr), link, fieldRow({ type: 'choice', label: 'Pixels', options: [['cubic', 'Smooth'], ['linear', 'Soft'], ['nearest', 'Hard']] }, () => how, (v) => { how = v; }), el('p', { class: 'tip' }, 'Scales the whole painting. Text becomes pixels.')], buttons: [['Cancel', closePanel], ['Apply', () => { const W = Math.round(+w.value); const H = Math.round(+h.value); if (!good(W, H)) return; closePanel(); scaleImage(W, H, how); }, 'btn-primary']] });
+}
+function scaleImage(W, H, how) {
+  const { doc } = app; const sx = W / doc.width; const sy = H / doc.height;
+  /** Draws `from` (whose canvas starts at ox, oy) scaled onto `out` (whose canvas starts at mx, my). */
+  const draw = (out, from, ox = 0, oy = 0, mx = 0, my = 0) => { const b = from.bounds(); if (!b) return out; const at = (x, y) => [(x - ox) * sx + mx, (y - oy) * sy + my]; drawQuad(out, lift(from, b), [at(b[0], b[1]), at(b[2], b[1]), at(b[2], b[3]), at(b[0], b[3])], how); out.trim().prune(); return out; };
+  doc.remake(W, H, (r) => draw(new Raster(W, H), r), null, (x, y) => [x * sx, y * sy], Math.sqrt(sx * sy), (l) => {
+    if (!l.beyond) return { raster: draw(new Raster(W, H), l.raster), beyond: null };
+    const big = doc.wide(l); const [ox, oy] = doc.margins(big); const b = doc.extent(l);
+    const out = doc.room(b && [b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy], W, H);
+    return doc.split(draw(out, big, ox, oy, ...doc.margins(out, W, H)), W, H);
+  });
+  app.sized();
 }
 export function openGrow() {
   const { doc } = app; if (!doc.selection) { app.toast('Nothing is selected', 'warn'); return; } let n = 10; openPanel({ id: 'grow', title: 'Expand or contract selection', rows: [fieldRow(range('', 'Pixels', -100, 100, ' px'), () => n, (v) => { n = v; })], buttons: [['Cancel', closePanel], ['Apply', () => { closePanel(); if (n) { doc.select(grow(doc.selection, n)); app.changed(); } }, 'btn-primary']] });

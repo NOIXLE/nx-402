@@ -1,5 +1,6 @@
 /* Text layers: the words stay editable until the layer is converted to pixels. */
-import { app, el, hex, fromHex, Raster, clamp } from './app.js';
+import { app, el, hex, fromHex, Raster, clamp, whyNot } from './app.js';
+import { fontPicker, closeFontList } from './fontpicker.js';
 import { movedText } from './document.js';
 
 const FONTS = ['Google Sans', 'Arial', 'Verdana', 'Trebuchet MS', 'Georgia', 'Times New Roman', 'Courier New', 'Impact', 'Comic Sans MS', 'Segoe UI', 'Segoe Script', 'DejaVu Sans', 'Liberation Serif', 'Ubuntu'];
@@ -45,30 +46,150 @@ function drawAlong(t, width, height) {
   r.putRGBA8(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height, x0, y0); return r;
 }
 
+const fontOf = (t) => `${t.italic ? 'italic ' : ''}${t.bold ? 700 : 400} ${t.size}px "${t.font}", sans-serif`;
+let ruler = null;
+/** Breaks a paragraph into lines no wider than `max`: between words, between Chinese or Japanese letters,
+ * and inside a word only when it is wider than the box on its own. */
+function wrap(line, max, width) {
+  const out = []; let cur = '';
+  const push = () => { out.push(cur.trimEnd()); cur = ''; };
+  for (const word of line.match(/\s+|[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]|[^\s\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]+/g) || []) {
+    const space = !word.trim();
+    if (width((cur + word).trimEnd()) <= max) { cur += word; continue; }
+    if (space) { if (cur) push(); continue; }
+    if (cur.trim()) push(); else cur = '';
+    if (width(word) <= max) { cur = word; continue; }
+    for (const ch of word) { if (cur && width(cur + ch) > max) push(); cur += ch; }
+  }
+  push(); return out;
+}
+/** Lines and box of straight text. t.width: the box it wraps to; without it the box fits the words.
+ * t.x is the left edge, middle or right edge of the box, following the alignment. */
+export function layout(t) {
+  ruler ||= new OffscreenCanvas(8, 8).getContext('2d'); ruler.font = fontOf(t); ruler.letterSpacing = `${t.spacing}px`;
+  const width = (s) => ruler.measureText(s).width;
+  const lines = t.content.split('\n').flatMap((l) => (t.width ? wrap(l, t.width, width) : [l]));
+  const wide = t.width || Math.max(1, ...lines.map(width)); const step = t.size * t.line / 100;
+  return { lines, step, wide, tall: Math.max(t.size * 1.2, step * lines.length), left: t.x - offset(t.align, wide) };
+}
+const offset = (align, wide) => (align === 'center' ? wide / 2 : align === 'right' ? wide : 0);
+const straight = (t) => !t.path && !t.vertical;
+
 export function drawText(t, width, height) {
   if (t.path) return drawAlong(t, width, height);
   if (t.vertical) return drawVertical(t, width, height);
-  const r = new Raster(width, height); const font = `${t.italic ? 'italic ' : ''}${t.bold ? 700 : 400} ${t.size}px "${t.font}", sans-serif`; const m = new OffscreenCanvas(8, 8).getContext('2d'); m.font = font; m.letterSpacing = `${t.spacing}px`;
-  const lines = t.content.split('\n'); const step = t.size * t.line / 100; const wide = Math.max(1, ...lines.map((l) => m.measureText(l).width)); const pad = Math.ceil(t.size * 0.6) + 4;
-  const left = t.x - (t.align === 'center' ? wide / 2 : t.align === 'right' ? wide : 0); const x0 = clamp(Math.floor(left - pad), 0, width); const y0 = clamp(Math.floor(t.y - pad), 0, height); const x1 = clamp(Math.ceil(left + wide + pad), 0, width); const y1 = clamp(Math.ceil(t.y + step * lines.length + pad), 0, height);
+  const r = new Raster(width, height); const { lines, step, wide, left } = layout(t); const pad = Math.ceil(t.size * 0.6) + 4;
+  const x0 = clamp(Math.floor(left - pad), 0, width); const y0 = clamp(Math.floor(t.y - pad), 0, height); const x1 = clamp(Math.ceil(left + wide + pad), 0, width); const y1 = clamp(Math.ceil(t.y + step * lines.length + pad), 0, height);
   if (x1 <= x0 || y1 <= y0) return r;
-  const c = new OffscreenCanvas(x1 - x0, y1 - y0); const g = c.getContext('2d', { willReadFrequently: true }); g.font = font; g.letterSpacing = `${t.spacing}px`; g.textAlign = t.align; g.textBaseline = 'top'; g.fillStyle = hex(t.color);
+  const c = new OffscreenCanvas(x1 - x0, y1 - y0); const g = c.getContext('2d', { willReadFrequently: true }); g.font = fontOf(t); g.letterSpacing = `${t.spacing}px`; g.textAlign = t.align; g.textBaseline = 'top'; g.fillStyle = hex(t.color);
   lines.forEach((l, i) => g.fillText(l, t.x - x0, t.y - y0 + i * step)); r.putRGBA8(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height, x0, y0); return r;
 }
 
+/** [x0, y0, x1, y1] of a text layer on the canvas. */
+function boxOf(l) {
+  if (!straight(l.text)) return l.raster.bounds();
+  const { left, wide, tall } = layout(l.text); return [left, l.text.y, left + wide, l.text.y + tall];
+}
+const inside = (b, p, m) => !!b && p[0] >= b[0] - m && p[0] <= b[2] + m && p[1] >= b[1] - m && p[1] <= b[3] + m;
 export function textLayerAt(p) {
   const { doc } = app;
-  return [...doc.layers].reverse().find((l) => { if (!l.text || !doc.isVisible(l) || doc.isLocked(l)) return false; const b = l.raster.bounds(); return b && p[0] >= b[0] - 6 && p[0] <= b[2] + 6 && p[1] >= b[1] - 6 && p[1] <= b[3] + 6; });
+  return [...doc.layers].reverse().find((l) => l.text && doc.isVisible(l) && !doc.isLocked(l) && inside(boxOf(l), p, 6 / app.view.zoom));
 }
-export function newText(p) {
-  const { doc, state } = app; const last = state.textStyle || {}; const t = { content: 'Text', x: Math.round(p[0]), y: Math.round(p[1]), font: 'Google Sans', size: Math.max(12, Math.round(doc.height / 18)), bold: false, italic: false, align: 'left', line: 120, spacing: 0, ...last, color: state.fg };
+export function newText(p, width = null) {
+  const { doc, state } = app; const last = state.textStyle || {}; const t = { content: 'Text', x: Math.round(p[0]), y: Math.round(p[1]), font: 'Google Sans', size: Math.max(12, Math.round(doc.height / 18)), bold: false, italic: false, align: 'left', line: 120, spacing: 0, ...last, color: [0, 0, 0] };
+  if (width) { Object.assign(t, { width: Math.round(width), vertical: false }); t.x += offset(t.align, t.width); }
   doc.addLayer({ name: 'Text', text: t, raster: drawText(t, doc.width, doc.height) }); app.changed(); app.syncTools(); setTimeout(() => { const a = document.querySelector('#textContent'); a?.focus(); a?.select(); }, 0);
 }
-export function editText(l) { app.doc.activeId = l.id; app.doc.onMask = false; app.refresh(); app.syncTools(); setTimeout(() => document.querySelector('#textContent')?.focus(), 0); }
+export function editText(l, focus = true) { app.doc.activeId = l.id; app.doc.onMask = false; app.refresh(); app.syncTools(); if (focus) focusText(); }
+const focusText = () => setTimeout(() => document.querySelector('#textContent')?.focus(), 0);
 
+/** Draws a layer again with new settings. Steps with the same layer join into one undo step until settle(). */
+function put(id, text) {
+  app.doc.setProp(id, { text, raster: drawText(text, app.doc.width, app.doc.height), beyond: null, name: (text.content.split('\n')[0] || 'Text').slice(0, 30) }, `text${id}`); app.changed();
+}
 function update(props) {
-  const l = app.doc.active; if (!l?.text) return; const text = { ...l.text, ...props }; const { content, x, y, color, path, ...style } = text; app.state.textStyle = style;
-  app.doc.setProp(l.id, { text, raster: drawText(text, app.doc.width, app.doc.height), beyond: null, name: (text.content.split('\n')[0] || 'Text').slice(0, 30) }, `text${l.id}`); app.changed();
+  const l = app.doc.active; if (!l?.text) return; const old = l.text; const text = { ...old, ...props };
+  // A box stays where it is when its width or alignment changes
+  if (straight(text) && ('width' in props || ('align' in props && old.width))) text.x = Math.round(layout(old).left + offset(text.align, layout(text).wide));
+  const { content, x, y, color, path, width, ...style } = text; app.state.textStyle = style;
+  put(l.id, text);
+  // A web font that isn't loaded yet: draw again when it arrives
+  if (('font' in props || 'bold' in props || 'italic' in props) && !document.fonts.check(fontOf(text))) document.fonts.load(fontOf(text), content).then((got) => { const now = app.doc.get(l.id); if (got.length && now?.text) put(l.id, { ...now.text }); }).catch(() => {});
+}
+
+// --- The box on the canvas -------------------------------------------------
+const HANDLES = { nw: [0, 0], ne: [1, 0], sw: [0, 1], se: [1, 1], w: [0, 0.5], e: [1, 0.5] };
+const CURSORS = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', w: 'ew-resize', e: 'ew-resize', move: 'move' };
+/** The selected text layer, when its box can be shown and changed. */
+const boxed = () => { const { doc } = app; const l = doc.active; return l?.text && straight(l.text) && doc.isVisible(l) && !doc.isLocked(l) && !doc.onMask ? l : null; };
+function handleAt(p, zoom) {
+  const l = boxed(); if (!l) return ''; const [x0, y0, x1, y1] = boxOf(l);
+  return Object.keys(HANDLES).find((k) => Math.hypot(p[0] - x0 - (x1 - x0) * HANDLES[k][0], p[1] - y0 - (y1 - y0) * HANDLES[k][1]) <= 9 / zoom) || '';
+}
+export function textCursor(p, zoom) {
+  if (app.state.drawPath) return 'crosshair';
+  return CURSORS[handleAt(p, zoom)] || (textLayerAt(p) ? 'move' : 'text');
+}
+export function textOverlay(g, zoom) {
+  const l = boxed(); if (!l) return; const [x0, y0, x1, y1] = boxOf(l);
+  g.save(); g.setLineDash([]); g.strokeStyle = '#fff'; g.lineWidth = 3 / zoom; g.strokeRect(x0, y0, x1 - x0, y1 - y0); g.strokeStyle = '#3b82f6'; g.lineWidth = 1.25 / zoom; g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+  const s = 8 / zoom; g.fillStyle = '#fff';
+  for (const [u, v] of Object.values(HANDLES)) { const x = x0 + (x1 - x0) * u - s / 2; const y = y0 + (y1 - y0) * v - s / 2; g.fillRect(x, y, s, s); g.strokeRect(x, y, s, s); }
+  g.restore();
+}
+/** A drag that changes a text layer: at most one redraw per frame, and one undo step in all. */
+function textDrag(l, cursor, change, click = null) {
+  const old = l.text; let next = null; let frame = 0; let from = null; let done = false;
+  const flush = () => { cancelAnimationFrame(frame); frame = 0; if (next) { put(l.id, next); next = null; done = true; } };
+  app.doc.settle();
+  return {
+    cursor,
+    move(q) {
+      from ||= q; if (!done && !next && Math.hypot(q[0] - from[0], q[1] - from[1]) * app.view.zoom < 2) return;
+      next = change(old, q); frame ||= requestAnimationFrame(flush);
+    },
+    up() { flush(); app.doc.settle(); if (done) app.syncTools(); else click?.(); },
+    cancel() { cancelAnimationFrame(frame); next = null; if (done) { app.doc.undo(); app.changed(); app.syncTools(); } }
+  };
+}
+/** Sides change the width the words wrap to; corners change the size of the letters and the box together. */
+function resize(l, handle) {
+  const [x0, y0, x1, y1] = boxOf(l); const [u, v] = HANDLES[handle]; const left = handle.includes('w');
+  return textDrag(l, CURSORS[handle], (old, q) => {
+    let t;
+    if (handle.length === 1) {
+      const width = Math.round(Math.max(old.size, left ? x1 - q[0] : q[0] - x0)); t = { ...old, width };
+      t.x = Math.round((left ? x1 - width : x0) + offset(t.align, width));
+    } else {
+      // How far along the diagonal from the opposite corner
+      const ax = u ? x0 : x1; const ay = v ? y0 : y1; const dx = (u ? x1 : x0) - ax; const dy = (v ? y1 : y0) - ay;
+      const k = ((q[0] - ax) * dx + (q[1] - ay) * dy) / (dx * dx + dy * dy || 1);
+      const size = clamp(Math.round(old.size * k), 6, 600);
+      t = { ...old, size, ...(old.width ? { width: Math.max(1, old.width * size / old.size) } : {}) };
+      const { wide, tall } = layout(t);
+      t.x = Math.round((left ? x1 - wide : x0) + offset(t.align, wide)); t.y = Math.round(v ? y0 : y1 - tall);
+      const { content, x, y, color, path, width, ...style } = t; app.state.textStyle = style;
+    }
+    return t;
+  });
+}
+/** What a press with the Text tool does: resize, move or pick a text, or start a new one. */
+export function textDown(p) {
+  closeFontList();
+  const handle = handleAt(p, app.view.zoom); if (handle) return resize(app.doc.active, handle);
+  const hit = textLayerAt(p);
+  if (hit) {
+    editText(hit, false);
+    if (whyNot({ pixels: false })) { focusText(); return null; }
+    return textDrag(hit, 'move', (old, q) => movedText(old, Math.round(q[0] - p[0]), Math.round(q[1] - p[1])), focusText);
+  }
+  // A click writes there; a drag draws the box the words will wrap to
+  let q = p; const wide = () => Math.abs(q[0] - p[0]); const dragged = () => wide() * app.view.zoom > 12;
+  return {
+    move(to) { q = to; },
+    up() { if (dragged()) newText([Math.min(p[0], q[0]), Math.min(p[1], q[1])], wide()); else newText(p); },
+    draw(g, zoom) { if (!dragged()) return; g.save(); g.setLineDash([6 / zoom, 4 / zoom]); for (const [w, c] of [[3, '#fff'], [1.25, '#3b82f6']]) { g.lineWidth = w / zoom; g.strokeStyle = c; g.strokeRect(Math.min(p[0], q[0]), Math.min(p[1], q[1]), wide(), Math.abs(q[1] - p[1])); } g.restore(); }
+  };
 }
 /** Freehand line for the text to follow, after "Draw the line". */
 export function pathAction(p) {
@@ -78,15 +199,17 @@ export function pathAction(p) {
 export function textPanel(fieldRow) {
   const l = app.doc.active; if (!l?.text) return [el('p', { class: 'tip' }, 'Click on the canvas to write.')];
   const t = () => app.doc.active?.text || l.text; const area = el('textarea', { id: 'textContent', rows: '3', 'aria-label': 'Text' }); area.value = t().content; area.addEventListener('input', () => update({ content: area.value })); area.addEventListener('change', () => app.doc.settle()); area.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') area.blur(); });
-  const sel = el('select', { class: 'field-select', 'aria-label': 'Font' }); const list = (names) => { sel.replaceChildren(...[...new Set([t().font, ...names])].map((f) => new Option(f, f)), ...('queryLocalFonts' in window && fonts?.length < 40 ? [new Option('All installed fonts…', '+')] : [])); sel.value = t().font; };
-  allFonts(false).then(list); sel.addEventListener('change', async () => { if (sel.value === '+') { list(await allFonts(true)); return; } update({ font: sel.value }); app.doc.settle(); });
+  allFonts(false);
+  const font = fontPicker({ names: allFonts, get: () => t().font, set: (f) => { update({ font: f }); app.doc.settle(); }, canAsk: () => 'queryLocalFonts' in window && fonts?.length < 40 });
   const range = (key, label, min, max, unit) => fieldRow({ type: 'range', label, min, max, unit }, () => t()[key], (v) => update({ [key]: v })); const check = (key, label) => fieldRow({ type: 'check', label }, () => t()[key], (v) => { update({ [key]: v }); app.doc.settle(); });
-  return [area, el('label', { class: 'param wide' }, el('span', {}, 'Font'), sel), range('size', 'Size', 6, 600, ' px'), range('spacing', 'Spacing', -20, 100, ' px'), range('line', 'Line height', 60, 250, '%'),
-    fieldRow({ type: 'choice', label: 'Align', options: [['left', 'Left'], ['center', 'Center'], ['right', 'Right']] }, () => t().align, (v) => { update({ align: v }); app.doc.settle(); }), fieldRow({ type: 'color', label: 'Color' }, () => hex(t().color), (v) => update({ color: fromHex(v) })), check('bold', 'Bold'), check('italic', 'Italic'), ...(t().path ? [] : [check('vertical', 'Vertical')]),
+  const wrapping = !straight(t()) ? [] : [el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: !!t().width, onchange: (e) => { update({ width: e.target.checked ? Math.ceil(layout(t()).wide) : null }); app.doc.settle(); app.syncTools(); } }), ' Wrap words to a box'),
+    ...(t().width ? [fieldRow({ type: 'range', label: 'Box width', min: 20, max: Math.max(app.doc.width, Math.round(t().width)), unit: ' px' }, () => Math.round(t().width || 0), (v) => update({ width: v }))] : [])];
+  return [area, font, ...wrapping, range('size', 'Size', 6, 600, ' px'), range('spacing', 'Spacing', -20, 100, ' px'), range('line', 'Line height', 60, 250, '%'),
+    fieldRow({ type: 'choice', label: 'Align', options: [['left', 'Left'], ['center', 'Center'], ['right', 'Right']] }, () => t().align, (v) => { update({ align: v }); app.doc.settle(); }), fieldRow({ type: 'color', label: 'Color' }, () => hex(t().color), (v) => update({ color: fromHex(v) })), check('bold', 'Bold'), check('italic', 'Italic'), ...(t().path ? [] : [fieldRow({ type: 'check', label: 'Vertical' }, () => t().vertical, (v) => { update({ vertical: v }); app.doc.settle(); app.syncTools(); })]),
     fieldRow({ type: 'choice', label: 'Follows', options: [['', 'Straight'], ['arc', 'Arc'], ['drawn', 'My line']] }, () => t().path?.type || '', (v) => { app.state.drawPath = v === 'drawn' && !t().path?.pts; if (app.state.drawPath) app.toast('Now draw the line on the canvas'); else update({ vertical: false, path: v === 'arc' ? { ...t().path, type: 'arc', bend: t().path?.bend ?? 40 } : v ? { ...t().path, type: 'drawn' } : null }); app.doc.settle(); app.syncTools(); }),
     ...(t().path?.type === 'arc' ? [fieldRow({ type: 'range', label: 'Bend', min: -100, max: 100, unit: '%' }, () => t().path?.bend ?? 0, (v) => update({ path: { ...t().path, bend: v } }))] : []),
     ...(t().path?.type === 'drawn' ? [fieldRow({ type: 'range', label: 'Along the line', min: -100, max: 100, unit: '%' }, () => t().path?.start ?? 0, (v) => update({ path: { ...t().path, start: v } })), fieldRow({ type: 'check', label: 'Other side of the line' }, () => t().path?.under, (v) => { update({ path: { ...t().path, under: v } }); app.doc.settle(); }), el('button', { type: 'button', class: 'btn btn-xs', onclick: () => { app.state.drawPath = true; app.toast('Now draw the line on the canvas'); } }, 'Draw it again')] : []),
-    el('p', { class: 'tip' }, 'Ctrl + drag moves it. Transforming it or painting on it needs pixels.')];
+    el('p', { class: 'tip' }, 'Drag the text to move it. Side handles set the wrap width, corners set the size. Drag on empty canvas to draw a box. Transforming it or painting on it needs pixels.')];
 }
 /** Moves text by whole pixels and keeps it editable. */
 export function moveText(l, dx, dy) { const text = movedText(l.text, dx, dy); app.doc.setProp(l.id, { text, beyond: null, raster: drawText(text, app.doc.width, app.doc.height) }); }

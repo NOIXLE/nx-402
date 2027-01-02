@@ -22,7 +22,7 @@ export function startTransform(kind = 'free', { quiet = false } = {}) {
   for (const r of rasters) {
     // Paint outside the canvas takes part too: `wide` holds everything, with the canvas in the middle
     const l = !sel && doc.layers.find((x) => x.raster === r && !x.lines); const wide = l?.beyond ? doc.wide(l) : null;
-    const part = selectedPart(r, sel); const b = wide ? wide.bounds()?.map((v, i) => v - (i % 2 ? doc.height : doc.width)) : part.bounds(); if (!b) continue;
+    const part = selectedPart(r, sel); const b = wide ? doc.extent(l) : part.bounds(); if (!b) continue;
     const base = sel ? r.clone() : new Raster(doc.width, doc.height);
     if (sel) cutOut(base, sel);
     items.push({ r, part, base, wide, layer: l || null, full: r.tiles, box: b }); box = box ? [Math.min(box[0], b[0]), Math.min(box[1], b[1]), Math.max(box[2], b[2]), Math.max(box[3], b[3])] : b;
@@ -41,9 +41,11 @@ class Transform {
     if (this.kind === 'mesh') this.mesh = meshFromQuad(this.quad);
     this.timer = 0; this.moved = false;
   }
-  /** Canvas px → px of the big raster around it */
-  outer([x0, y0, x1, y1]) { const { width: W, height: H } = this.doc; return [x0 + W, y0 + H, x1 + W, y1 + H]; }
-  lifted(it) { return it.pic ||= it.wide ? { ...lift(it.wide, this.outer(this.box)), x: this.box[0], y: this.box[1] } : lift(it.part, this.box); }
+  /** Canvas px → px of a big raster around it */
+  outer([x0, y0, x1, y1], big) { const [mx, my] = this.doc.margins(big); return [x0 + mx, y0 + my, x1 + mx, y1 + my]; }
+  /** The transformed paint of a layer on a big raster with room for all of it, split at the canvas edge. */
+  spread(it) { const { doc } = this; const pts = this.mesh || this.quad; const xs = pts.map((p) => p[0]); const ys = pts.map((p) => p[1]); const big = doc.room([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]); this.render(big, this.lifted(it), this.quality, ...doc.margins(big)); return doc.split(big); }
+  lifted(it) { return it.pic ||= it.wide ? { ...lift(it.wide, this.outer(this.box, it.wide)), x: this.box[0], y: this.box[1] } : lift(it.part, this.box); }
   get center() { return apply3(quadMatrix(this.quad), 0.5, 0.5); }
   setKind(kind) { this.kind = kind; this.mesh = kind === 'mesh' ? this.mesh || meshFromQuad(this.quad) : null; this.preview(); this.panel(); }
 
@@ -81,12 +83,12 @@ class Transform {
     doc.together(() => {
       for (const it of this.items) {
         if (!this.sel) {
-          let out; if (it.layer && (leaves || it.wide)) { const big = new Raster(W * 3, H * 3); this.render(big, this.lifted(it), quality, W, H); const s = doc.split(big); out = s.raster; outside.set(it.layer.id, s.beyond); } else { out = new Raster(W, H); this.render(out, this.lifted(it), quality); out.prune(); }
+          let out; if (it.layer && (leaves || it.wide)) { const s = this.spread(it); out = s.raster; outside.set(it.layer.id, s.beyond); } else { out = new Raster(W, H); this.render(out, this.lifted(it), quality); out.prune(); }
           doc.replacePixels(it.r, out.tiles); continue;
         }
         doc.beginPixels(it.r); { for (const key of [...it.r.tiles.keys()]) if (this.sel.tiles.has(key)) it.r.writable(key % 4096, Math.floor(key / 4096)); cutOut(it.r, this.sel); }
         // What ends up outside the canvas is kept, so it can come back
-        if (it.layer && (leaves || it.wide)) { const big = new Raster(W * 3, H * 3); this.render(big, this.lifted(it), quality, W, H); const s = doc.split(big); doc.stampOver(it.r, s.raster); outside.set(it.layer.id, s.beyond); } else this.render(it.r, this.lifted(it), quality);
+        if (it.layer && (leaves || it.wide)) { const s = this.spread(it); doc.stampOver(it.r, s.raster); outside.set(it.layer.id, s.beyond); } else this.render(it.r, this.lifted(it), quality);
         doc.endPixels();
       }
       const text = new Set(this.texts.map((l) => l.id));

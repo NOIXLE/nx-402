@@ -1,7 +1,7 @@
 /* Collage inside a painting: torn pieces are normal layers in a folder marked `collage`.
  * The folder gives the whole sheet one shadow, and grabbing a piece raises it (Arrange tool).
  */
-import { app, el, Raster } from './app.js';
+import { app, el, labelOf, Raster } from './app.js';
 import { generateScrapCanvas } from '../tear-engine.js';
 
 export const TEAR_FIELDS = [
@@ -24,7 +24,7 @@ export function addPieces(doc, pieces) {
   let last = null;
   doc.together(() => {
     const f = collageFolder(doc);
-    const made = pieces.map(({ canvas, x, y, name }) => { const r = new Raster(doc.width, doc.height); const g = canvas.getContext('2d', { willReadFrequently: true }); r.putRGBA8(g.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height, Math.round(x), Math.round(y)); return doc.makeLayer({ name, parent: f.id, raster: r }); });
+    const made = pieces.map(({ canvas, x, y, name }) => { const g = canvas.getContext('2d', { willReadFrequently: true }); const { data } = g.getImageData(0, 0, canvas.width, canvas.height); return doc.makeLayer({ name, parent: f.id, ...doc.placed(Math.round(x), Math.round(y), canvas.width, canvas.height, (r, X, Y) => r.putRGBA8(data, canvas.width, canvas.height, X, Y)) }); });
     doc.change(() => { doc.layers = [...doc.layers, ...made]; last = made.at(-1); doc.activeId = last.id; doc.onMask = false; });
   });
   doc.dirtyAll(); return last;
@@ -43,11 +43,11 @@ export function tear(points, o) {
   // In another painting the piece lands near the middle, a little apart from the previous one
   const n = dest.layers.length; const at = to ? [dest.width / 2 + Math.cos(n * 2.4) * dest.width * 0.16, dest.height / 2 + Math.sin(n * 2.4) * dest.height * 0.16] : [cx, cy];
   addPieces(dest, [{ canvas: out, x: at[0] - out.width / 2, y: at[1] - out.height / 2, name: 'Torn piece' }]);
-  if (to) { app.saveTab(to); app.toast(`Piece added to "${to.name}"`, 'success'); } else app.changed();
+  if (to) { app.saveTab(to); app.toast(`Piece added to "${labelOf(to)}"`, 'success'); } else app.changed();
 }
 /** Where torn pieces go, for the left panel. */
 export function tearPanel() {
-  const others = app.tabs.filter((t) => t.doc && t !== app.tab); const s = el('select', { class: 'field-select', 'aria-label': 'Send pieces to' }); s.append(new Option('This painting', '')); for (const t of others) s.append(new Option(t.name, t.id));
+  const others = app.tabs.filter((t) => t.doc && t !== app.tab); const s = el('select', { class: 'field-select', 'aria-label': 'Send pieces to' }); s.append(new Option('This painting', '')); for (const t of others) s.append(new Option(labelOf(t), t.id));
   s.value = others.some((t) => t.id === app.state.tearTo) ? app.state.tearTo : ''; s.addEventListener('change', () => { app.state.tearTo = s.value; s.blur(); });
   return [el('label', { class: 'param wide' }, el('span', {}, 'Send to'), s), el('p', { class: 'tip' }, 'Open a photo in its own tab and send the pieces to your collage tab.')];
 }

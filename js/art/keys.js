@@ -7,8 +7,8 @@ const STORE = 'nx-eye.keys.v1';
 
 /** id → [label, group]. Tools are added at start (see registerTools). */
 export const COMMANDS = {
-  newCanvas: ['New canvas', 'File'], open: ['Open image or PSD', 'File'], openAsLayer: ['Add image as layer', 'File'], fromClipboard: ['New canvas from clipboard', 'File'],
-  savePsd: ['Save', 'File'], savePsdAs: ['Save as PSD…', 'File'], savePsd16: ['Save as PSD with 16 bits…', 'File'], savePsdCmyk: ['Save a CMYK copy (PSD)…', 'File'], recent: ['Recent files', 'File'], exportPng: ['Export PNG', 'File'], exportJpg: ['Export JPEG', 'File'], exportWebp: ['Export WebP', 'File'], collageBoard: ['Open the collage board', 'File'],
+  newCanvas: ['New canvas', 'File'], open: ['Open file…', 'File'], openAsLayer: ['Add image as layer', 'File'], fromClipboard: ['New canvas from clipboard', 'File'],
+  savePsd: ['Save', 'File'], savePsdAs: ['Save as…', 'File'], savePsd16: ['Save as PSD with 16 bits…', 'File'], savePsdCmyk: ['Save a CMYK copy (PSD)…', 'File'], recent: ['Recent files', 'File'], collageBoard: ['Open the collage board', 'File'],
   undo: ['Undo', 'Edit'], redo: ['Redo', 'Edit'], cut: ['Cut', 'Edit'], copy: ['Copy', 'Edit'], copyMerged: ['Copy merged', 'Edit'], paste: ['Paste', 'Edit'],
   fill: ['Fill with color', 'Edit'], clearLayer: ['Clear', 'Edit'], transform: ['Transform', 'Edit'], warp: ['Mesh warp', 'Edit'],
   paper: ['Canvas background', 'Canvas'], backChecker: ['Background: light squares', 'Canvas'], backCheckerDark: ['Background: dark squares', 'Canvas'], backWhite: ['Background: white', 'Canvas'], backBlack: ['Background: black', 'Canvas'], backGray: ['Background: gray', 'Canvas'], backColor: ['Background: a color', 'Canvas'], canvasSize: ['Canvas size', 'Canvas'], imageSize: ['Image size', 'Canvas'], cropToSelection: ['Crop to selection', 'Canvas'], turnCw: ['Turn canvas right', 'Canvas'], turnCcw: ['Turn canvas left', 'Canvas'], mirrorCanvas: ['Mirror canvas', 'Canvas'], flipCanvas: ['Flip canvas upside down', 'Canvas'],
@@ -35,7 +35,7 @@ export const COMMANDS = {
 };
 
 const DEFAULTS = {
-  newCanvas: ['ctrl+n', 'alt+n'], open: ['ctrl+o'], fromClipboard: ['ctrl+b'], savePsd: ['ctrl+s'], exportPng: ['ctrl+shift+s'],
+  newCanvas: ['ctrl+n', 'alt+n'], open: ['ctrl+o'], fromClipboard: ['ctrl+b'], savePsd: ['ctrl+s'], savePsdAs: ['ctrl+shift+s'],
   undo: ['ctrl+z'], redo: ['ctrl+y', 'ctrl+shift+z'], cut: ['ctrl+x'], copy: ['ctrl+c'], copyMerged: ['ctrl+shift+c'], paste: ['ctrl+v'], fill: ['alt+delete'], clearLayer: ['delete'], transform: ['ctrl+t', 'alt+t'],
   transferDown: ['f'], mergeDown: ['ctrl+e'], layerUp: ['ctrl+['], layerDown: ['ctrl+]'], layerTop: ['ctrl+shift+['], layerBottom: ['ctrl+shift+]'], selectUp: ['alt+[', 'alt+shift+['], selectDown: ['alt+]', 'alt+shift+]'], openFolder: ['alt+\\'], groupLayer: ['ctrl+g'], ungroup: ['ctrl+shift+g'],
   selectAll: ['ctrl+a'], deselect: ['ctrl+d'], reselect: ['ctrl+shift+d'], invertSelection: ['ctrl+shift+i'], hideSelection: ['ctrl+h'], growSelection: ['ctrl+i'], shrinkSelection: ['ctrl+j'],

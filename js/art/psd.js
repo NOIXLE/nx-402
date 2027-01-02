@@ -69,7 +69,7 @@ export function writePsd(doc, { deep = false, cmyk = false } = {}) {
   const under = (l) => doc.bake((key) => { const buf = new Float32Array(TILE * TILE * 4); const pad = effectReach(l.fx); return paintUnder(buf, l.fx, doc.opacityAround(l, key, pad), pad) ? buf : null; });
   // Rasters that the file would only have with the effects already in them
   const loose = []; let looseSize = 0; const keep = (r) => { const b = r?.bounds(); if (!b) return null; const [x, y] = b; const w = b[2] - x; const h = b[3] - y; const data = straight16(r.copy(x, y, w, h)); const len = [0, 1, 2, 3].map((c) => { const d = channel(data, w, h, c, 4); loose.push(d); looseSize += d.length; return d.length; }); return { x, y, w, h, len }; };
-  const extraOf = (l) => { const e = {}; for (const k of EXTRA) if (l[k]) e[k] = l[k]; if (l.id === doc.activeId) e.active = true; if (l.fx && l.raster) { e.raster = keep(l.raster) || true; if (l.mask) { e.mask = keep(l.mask) || true; e.maskOn = l.maskOn; } } return e; };
+  const extraOf = (l) => { const e = {}; for (const k of EXTRA) if (l[k]) e[k] = l[k]; if (l.id === doc.activeId) e.active = true; if (l.fx && l.raster) { e.raster = keep(l.raster) || true; if (l.mask) { e.mask = keep(l.mask) || true; e.maskOn = l.maskOn; } const far = l.beyond && keep(l.beyond); if (far) e.beyond = { ...far, bw: l.beyond.width, bh: l.beyond.height }; } return e; };
   const add = (l) => {
     const base = { extra: extraOf(l),  name: l.name, mode: l.mode, opacity: l.opacity, clip: l.clip, hidden: !l.visible, lockAlpha: l.lockAlpha };
     if (l.kind === 'folder') {
@@ -78,6 +78,8 @@ export function writePsd(doc, { deep = false, cmyk = false } = {}) {
     }
     // An adjustment layer is an empty one for other programs; their merged picture still shows it
     if (l.adjust) { list.push({ ...base, mode: l.mode, px: pixels(new Raster(W, H)), mask: maskOf(l) }); return; }
+    // Paint outside the canvas goes along: a PSD layer may be larger than the picture
+    if (!l.fx && l.beyond) { const big = doc.wide(l); const [mx, my] = doc.margins(big); const px = pixels(big); px.x -= mx; px.y -= my; list.push({ ...base, px, mask: maskOf(l) }); return; }
     const raster = l.fx ? doc.bake((key) => { const b = new Float32Array(TILE * TILE * 4); return doc.composeGroup([{ ...l, visible: true, opacity: 1, mode: 'normal', clip: false }], b, key) ? b : null; }) : l.raster;
     list.push({ ...base, px: pixels(raster), mask: l.fx ? null : maskOf(l) });
   };
@@ -180,8 +182,8 @@ export function readPsd(bytes) {
     for (const r of records) { r.data = new Map(); for (const [id, len] of r.ch) { const end = p + len; const m = id === -2; const w = m ? r.mask?.w || 0 : r.w; const h = m ? r.mask?.h || 0 : r.h; if (id >= -2 && id < inks && len >= 2) r.data.set(id, planes(w, h, end)); p = end; } }
   }
   p = sectionEnd;
-  const open = [0]; const place = (of, x, y, w, h) => { // of(c): samples of a channel, or nothing
-    const r = new Raster(W, H); if (w <= 0 || h <= 0) return r; const n = w * h; let [red, green, blue] = inks === 1 ? [of(0), of(0), of(0)] : [of(0), of(1), of(2)]; const a = of(-1);
+  const open = [0]; const place = (of, x, y, w, h, r = new Raster(W, H)) => { // of(c): samples of a channel, or nothing
+    if (w <= 0 || h <= 0) return r; const n = w * h; let [red, green, blue] = inks === 1 ? [of(0), of(0), of(0)] : [of(0), of(1), of(2)]; const a = of(-1);
     if (inks === 4) { const k = of(3); const ink = (c) => { const s = new (deep ? Uint16Array : Uint8Array)(n); for (let i = 0; i < n; i++) s[i] = (c ? c[i] : TOP) * (k ? k[i] : TOP) / TOP + 0.5; return s; }; [red, green, blue] = [ink(red), ink(green), ink(blue)]; } // stored upside down: full = no ink. Colours are close, not exact
     if (deep) { const d = new Uint16Array(n * 4); for (let i = 0, o = 0; i < n; i++, o += 4) { const al = a ? a[i] / TOP : 1; const k = al * ONE / TOP; if (red) d[o] = red[i] * k + 0.5; if (green) d[o + 1] = green[i] * k + 0.5; if (blue) d[o + 2] = blue[i] * k + 0.5; d[o + 3] = al * ONE + 0.5; } r.paste(x, y, w, h, d); r.version++; r.prune(); return r; }
     const d = new Uint8ClampedArray(n * 4); for (let i = 0, o = 0; i < n; i++, o += 4) { if (red) d[o] = red[i]; if (green) d[o + 1] = green[i]; if (blue) d[o + 2] = blue[i]; d[o + 3] = a ? a[i] : 255; } r.putRGBA8(d, w, h, x, y); return r;
@@ -194,14 +196,14 @@ export function readPsd(bytes) {
   };
   // Our own data, where the pixels are still the ones it was saved with
   if (ours?.layers?.length === records.length) records.forEach((r, i) => { const e = ours.layers[i]; if (e.mark === mark(r, (c) => [r.data.get(c), 0, 1])) r.extra = e; }); else ours = null;
-  let at = ours?.at || 0; const loose = (e) => { if (!e || e === true) return new Raster(W, H); const { x, y, w, h, len } = e; const d = new Uint16Array(w * h * 4); const was = p; len.forEach((n, c) => { p = at; const s = planes(w, h, at + n, true); at += n; for (let i = 0; i < s.length; i++) d[i * 4 + c] = s[i]; }); const r = new Raster(W, H); for (let i = 0; i < d.length; i += 4) { const k = d[i + 3] * ONE / 65535 / 65535; for (let c = 0; c < 3; c++) d[i + c] = d[i + c] * k + 0.5; d[i + 3] = d[i + 3] * ONE / 65535 + 0.5; } r.paste(x, y, w, h, d); r.prune(); p = was; return r; };
-  let active = 0; const extras = new Map(); if (ours) ours.layers.forEach((e, i) => { const own = {}; for (const k of EXTRA) if (e[k]) own[k] = e[k]; if (e.raster) own.raster = loose(e.raster); if (e.mask) { own.mask = loose(e.mask); own.maskOn = e.maskOn; } extras.set(records[i], records[i].extra ? own : null); });
+  let at = ours?.at || 0; const loose = (e, rw = W, rh = H) => { if (!e || e === true) return new Raster(rw, rh); const { x, y, w, h, len } = e; const d = new Uint16Array(w * h * 4); const was = p; len.forEach((n, c) => { p = at; const s = planes(w, h, at + n, true); at += n; for (let i = 0; i < s.length; i++) d[i * 4 + c] = s[i]; }); const r = new Raster(rw, rh); for (let i = 0; i < d.length; i += 4) { const k = d[i + 3] * ONE / 65535 / 65535; for (let c = 0; c < 3; c++) d[i + c] = d[i + c] * k + 0.5; d[i + 3] = d[i + 3] * ONE / 65535 + 0.5; } r.paste(x, y, w, h, d); r.prune(); p = was; return r; };
+  let active = 0; const extras = new Map(); if (ours) ours.layers.forEach((e, i) => { const own = {}; for (const k of EXTRA) if (e[k]) own[k] = e[k]; if (e.raster) own.raster = loose(e.raster); if (e.mask) { own.mask = loose(e.mask); own.maskOn = e.maskOn; } if (e.beyond) own.beyond = loose(e.beyond, e.beyond.bw, e.beyond.bh); extras.set(records[i], records[i].extra ? own : null); });
   for (const r of records) {
     if (r.extra?.skip) continue; const extra = extras.get(r) || {};
     if (r.section === 3) { const f = doc.makeLayer({ kind: 'folder', parent: open.at(-1) }); open.push(f.id); doc.layers.push(f); continue; } // the end marker comes first
     const props = { name: r.name || 'Layer', visible: r.visible, opacity: r.opacity, clip: r.clip, ...maskFrom(r) };
     if (r.section === 1 || r.section === 2) { const id = open.length > 1 ? open.pop() : 0; const f = doc.layers.find((l) => l.id === id); if (f) { Object.assign(f, props, { mode: r.mode, open: r.section === 1 }, extra); if (r.extra?.active) active = f.id; } continue; }
-    doc.layers.push(doc.makeLayer({ ...props, parent: open.at(-1), mode: r.mode === 'pass' ? 'normal' : r.mode, lockAlpha: r.lockAlpha, raster: place((c) => r.data.get(c), r.x, r.y, r.w, r.h), ...extra })); if (r.extra?.active) active = doc.layers.at(-1).id;
+    doc.layers.push(doc.makeLayer({ ...props, parent: open.at(-1), mode: r.mode === 'pass' ? 'normal' : r.mode, lockAlpha: r.lockAlpha, ...doc.placed(r.x, r.y, r.w, r.h, (to, x, y) => place((c) => r.data.get(c), x, y, r.w, r.h, to)), ...extra })); if (r.extra?.active) active = doc.layers.at(-1).id;
   }
   if (!doc.layers.some((l) => l.kind === 'layer')) {
     // No layers: use the merged picture

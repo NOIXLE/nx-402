@@ -67,6 +67,7 @@ const PRECACHE = [
   'js/art/keys.js',
   'js/art/tools.js',
   'js/art/text.js',
+  'js/art/fontpicker.js',
   'js/art/collage.js',
   'js/art/panels.js',
   'js/art/transform-mode.js',

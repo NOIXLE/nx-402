@@ -5,6 +5,8 @@ import { Raster, ONE, TILE, tileKey, keyX, keyY } from './tiles.js';
 import { SYMMETRY, upgradeGuides } from './guides.js';
 
 export const $ = (id) => document.getElementById(id);
+/** A painting's name as its tab shows it: with the file type, once it has one. */
+export const labelOf = (t) => (t.ext ? `${t.name}.${t.ext}` : t.name);
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const hex = (c) => `#${c.map((v) => Math.round(clamp(v, 0, 1) * 255).toString(16).padStart(2, '0')).join('')}`;
 export const fromHex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);

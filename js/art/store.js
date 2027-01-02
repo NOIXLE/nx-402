@@ -54,8 +54,8 @@ export async function saveTab(tab) {
   for (const l of doc.layers) { add(`p${l.id}`, l.raster); add(`m${l.id}`, l.mask); add(`o${l.id}`, l.beyond); }
   add('sel', doc.selection);
   const meta = {
-    version: 2, name: tab.name, handle: tab.handle || null, stamp: tab.stamp || 0, modified: tab.saved !== doc.rev, film: tab.film || null, deep: !!doc.deep, width: doc.width, height: doc.height, activeId: doc.activeId, nextId: doc.nextId, onMask: doc.onMask, guides: doc.guides || null, selected: !!doc.selection,
-    layers: doc.layers.map(({ raster, mask, beyond, ...rest }) => ({ ...rest, hasMask: !!mask, hasBeyond: !!beyond }))
+    version: 2, name: tab.name, ext: tab.ext || '', handle: tab.handle || null, stamp: tab.stamp || 0, modified: tab.saved !== doc.rev, film: tab.film || null, deep: !!doc.deep, width: doc.width, height: doc.height, activeId: doc.activeId, nextId: doc.nextId, onMask: doc.onMask, guides: doc.guides || null, selected: !!doc.selection,
+    layers: doc.layers.map(({ raster, mask, beyond, ...rest }) => ({ ...rest, hasMask: !!mask, hasBeyond: !!beyond, beyondSize: beyond ? [beyond.width, beyond.height] : undefined }))
   };
   // One square after another, so the pen never waits for a big painting. It is still a single transaction
   try {
@@ -73,8 +73,8 @@ export async function dropTab(id) { await dropFrames(id); await run(DOCS, 'readw
 
 function build(meta, rows, id = null) {
   const doc = new ArtDocument(meta.width, meta.height, { empty: true }); const now = new Map();
-  const get = (name, k = 1) => { const row = rows.get(name); const r = unpack(row, meta.width * k, meta.height * k, (q) => rows.get(`${name}#${q}`)); now.set(name, { raster: r, version: r.version, tiles: new Map(r.tiles), squares: row?.squares ? new Set(row.squares) : null }); return r; };
-  doc.layers = meta.layers.map(({ hasMask, hasBeyond, ...l }) => ({ kind: 'layer', parent: 0, mask: null, maskOn: true, fx: null, text: null, open: true, collage: false, ...l, raster: l.kind === 'folder' ? null : get(`p${l.id}`), ...(hasMask ? { mask: get(`m${l.id}`) } : {}), beyond: hasBeyond ? get(`o${l.id}`, 3) : null }));
+  const get = (name, [w, h] = [meta.width, meta.height]) => { const row = rows.get(name); const r = unpack(row, w, h, (q) => rows.get(`${name}#${q}`)); now.set(name, { raster: r, version: r.version, tiles: new Map(r.tiles), squares: row?.squares ? new Set(row.squares) : null }); return r; };
+  doc.layers = meta.layers.map(({ hasMask, hasBeyond, beyondSize, ...l }) => ({ kind: 'layer', parent: 0, mask: null, maskOn: true, fx: null, text: null, open: true, collage: false, ...l, raster: l.kind === 'folder' ? null : get(`p${l.id}`), ...(hasMask ? { mask: get(`m${l.id}`) } : {}), beyond: hasBeyond ? get(`o${l.id}`, beyondSize || [meta.width * 3, meta.height * 3]) : null }));
   doc.activeId = meta.activeId; doc.nextId = meta.nextId; doc.onMask = !!meta.onMask; doc.guides = meta.guides || undefined; doc.deep = !!meta.deep;
   if (meta.selected) doc.selection = get('sel');
   if (id) written.set(id, now);
@@ -91,7 +91,7 @@ async function readAll(store, range) {
 export async function loadSession() {
   const s = await run(DOCS, 'readonly', (st) => st.get('session')); const tabs = []; let lost = 0;
   for (const id of s?.tabs || []) {
-    try { const rows = await readAll(DOCS, IDBKeyRange.bound([id], [id, []])); const meta = rows.get('meta'); if (!meta) { lost++; continue; } tabs.push({ id, name: meta.name, handle: meta.handle || null, stamp: meta.stamp || 0, saved: meta.modified === false ? 0 : -1, film: meta.film || null, doc: build(meta, rows, id) }); } catch (err) { lost++; console.error('[Paint] could not read a painting', err); }
+    try { const rows = await readAll(DOCS, IDBKeyRange.bound([id], [id, []])); const meta = rows.get('meta'); if (!meta) { lost++; continue; } tabs.push({ id, name: meta.name, ext: meta.ext ?? (/\.([^.]+)$/.exec(meta.handle?.name || '')?.[1] || ''), handle: meta.handle || null, stamp: meta.stamp || 0, saved: meta.modified === false ? 0 : -1, film: meta.film || null, doc: build(meta, rows, id) }); } catch (err) { lost++; console.error('[Paint] could not read a painting', err); }
   }
   if (!s) {
     // First start with tabs: bring over the painting of the earlier version

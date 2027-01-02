@@ -21,14 +21,15 @@ import { TURN, DOT, PICK } from './cursors.js';
 import { View } from './view.js';
 import { TOOLS, SIZES, STABILIZER_LEVELS, STABILIZER_DEFAULT } from './presets.js';
 import { saveTab, saveSession, dropTab, loadSession, loadAssets, saveAsset, dropAsset } from './store.js';
-import { app, $, clamp, el, icon, hex, guides, whyNot, canEdit, toCanvas, selectedPart, Raster } from './app.js';
+import { app, $, clamp, el, icon, hex, guides, whyNot, canEdit, toCanvas, selectedPart, labelOf, Raster } from './app.js';
 import { registerCommand, forgetCommand, commandFor, keysFor, comboOf, pretty, hint, initShortcuts, openShortcuts, openPalette, COMMANDS } from './keys.js';
 import { CANVAS_TOOLS, canvasTool, defaultOptions, fieldRow } from './tools.js';
 import { textPanel } from './text.js';
+import { closeFontList } from './fontpicker.js';
 import { drawMeasures, measurePanel, deleteSelectedMeasure, closeMeasureEditor } from './measure.js';
 import { tearPanel, receiveBoard, collageFolder } from './collage.js';
 import { startTransform } from './transform-mode.js';
-import { initPanel, closePanel, panelOpen, openFilter, openEffects, openGuides, openCanvasSize, openImageSize, openGrow, openFeather, openStroke, openSplit, openAddAdjustment, openAdjustment, openHistory, syncHistoryPanel, openPaper, setBack, backOf, resize } from './panels.js';
+import { initPanel, openPanel, closePanel, panelOpen, openFilter, openEffects, openGuides, openCanvasSize, openImageSize, openGrow, openFeather, openStroke, openSplit, openAddAdjustment, openAdjustment, openHistory, syncHistoryPanel, openPaper, setBack, backOf, resize } from './panels.js';
 import { FILTERS, autoTone } from './filters.js';
 import { invert, grow, fromOpacity, outline } from './selection.js';
 import { copies, place, turnDir, Snap, rulerOf, rulerName, addRuler, upgradeGuides, SYMMETRY, BACKS } from './guides.js';
@@ -102,6 +103,7 @@ function flush() {
   });
   return saving;
 }
+const extOf = (name) => /\.([^.]+)$/.exec(name || '')?.[1] || '';
 const newId = () => `t${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
 
 /** True while the painting differs from its file (or was never saved to one). */
@@ -110,15 +112,15 @@ const modified = (t) => !!t?.doc && t.saved !== t.doc.rev;
 function syncFile() {
   for (const b of $('tabs').querySelectorAll('.tab')) {
     const t = app.tabs.find((x) => x.id === b.dataset.tab); if (!t?.doc) continue; const m = modified(t); b.querySelector('.tab-dot').hidden = !m;
-    b.title = `${t.name}, ${t.doc.width} × ${t.doc.height}\n${t.handle ? `File: ${t.handle.name}` : 'Not linked to a file'}${m ? '\nUnsaved changes' : ''}\nDouble click to rename`;
+    b.title = `${labelOf(t)}, ${t.doc.width} × ${t.doc.height}\n${t.handle ? `File: ${t.handle.name}` : 'Not linked to a file'}${m ? '\nUnsaved changes' : ''}\nDouble click to rename`;
   }
-  document.title = app.tab ? `${modified(app.tab) ? '● ' : ''}${app.tab.board ? 'Collage board' : app.tab.name} - nx-eye` : 'nx-eye';
+  document.title = app.tab ? `${modified(app.tab) ? '● ' : ''}${app.tab.board ? 'Collage board' : labelOf(app.tab)} - nx-eye` : 'nx-eye';
 }
-function openTab({ name, width, height, prepare, document: ready, handle = null, stamp = 0, unsaved = false }) {
-  const d = ready || new ArtDocument(width, height); prepare?.(d); const tab = { id: newId(), name: uniqueName(name || 'Untitled'), doc: d, place: null, handle, stamp, saved: unsaved ? -1 : d.rev };
+function openTab({ name, width, height, prepare, document: ready, handle = null, stamp = 0, unsaved = false, ext = '' }) {
+  const d = ready || new ArtDocument(width, height); prepare?.(d); const tab = { id: newId(), name: uniqueName(name || 'Untitled', ext), ext, doc: d, place: null, handle, stamp, saved: unsaved ? -1 : d.rev };
   app.tabs.push(tab); showTab(tab); queueSave(tab); return tab;
 }
-function uniqueName(n) { let k = 2; let out = n; while (app.tabs.some((t) => t.name === out)) out = `${n} ${k++}`; return out; }
+function uniqueName(n, ext) { let k = 2; let out = n; while (app.tabs.some((t) => labelOf(t) === labelOf({ name: out, ext }))) out = `${n} ${k++}`; return out; }
 
 function showTab(tab) {
   if (state.action) return;
@@ -132,7 +134,7 @@ function showTab(tab) {
 }
 function syncTabs() {
   $('tabs').replaceChildren(...app.tabs.map((t) => {
-    const b = el('div', { class: `tab${t === app.tab ? ' on' : ''}`, role: 'tab', 'aria-selected': String(t === app.tab), tabindex: '0', title: t.board ? 'Collage board' : t.name }, icon(t.board ? 'dashboard' : 'image', 'x'), el('span', {}, t.name), el('i', { class: 'tab-dot', role: 'img', 'aria-label': 'Unsaved changes', hidden: '' }), el('button', { type: 'button', 'aria-label': `Close ${t.name}`, title: `Close${hint('closeTab')}`, onclick: (e) => { e.stopPropagation(); closeTab(t); } }, icon('close', 'x')));
+    const b = el('div', { class: `tab${t === app.tab ? ' on' : ''}`, role: 'tab', 'aria-selected': String(t === app.tab), tabindex: '0', title: t.board ? 'Collage board' : labelOf(t) }, icon(t.board ? 'dashboard' : 'image', 'x'), el('span', {}, t.name), t.ext && el('span', { class: 'tab-ext' }, `.${t.ext}`), el('i', { class: 'tab-dot', role: 'img', 'aria-label': 'Unsaved changes', hidden: '' }), el('button', { type: 'button', 'aria-label': `Close ${labelOf(t)}`, title: `Close${hint('closeTab')}`, onclick: (e) => { e.stopPropagation(); closeTab(t); } }, icon('close', 'x')));
     b.addEventListener('click', () => { if (t !== app.tab) showTab(t); }); b.addEventListener('auxclick', (e) => { if (e.button === 1) closeTab(t); }); b.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === b) showTab(t); });
     b.addEventListener('dblclick', () => { if (t.board) return; const i = el('input', { value: t.name, maxlength: '40', 'aria-label': 'Painting name' }); b.children[1].replaceWith(i); i.focus(); i.select(); let open = true; const done = (keep) => { if (!open) return; open = false; if (keep && i.value.trim()) { t.name = i.value.trim(); queueSave(t); } syncTabs(); }; i.addEventListener('blur', () => done(true)); i.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); }); });
     b.dataset.tab = t.id;
@@ -147,8 +149,8 @@ sortable($('tabs'), {
 async function closeTab(t = app.tab) {
   if (state.action) return; app.mode?.cancel();
   if (modified(t) && (t.handle || !untouched(t.doc))) {
-    const answer = await ask(`Save changes to "${t.handle?.name || t.name}"?`, t.handle ? 'If you don\'t save, the changes since the last save are lost.' : 'It is not saved to any file yet. If you don\'t save it, it is lost.', 'Save', 'Don\'t save');
-    if (answer === 'cancel' || (answer === 'ok' && !await savePsd(false, t))) return;
+    const answer = await ask(`Save changes to "${t.handle?.name || labelOf(t)}"?`, t.handle ? 'If you don\'t save, the changes since the last save are lost.' : 'It is not saved to any file yet. If you don\'t save it, it is lost.', 'Save', 'Don\'t save');
+    if (answer === 'cancel' || (answer === 'ok' && !await saveFile(false, t))) return;
   }
   const i = app.tabs.indexOf(t); if (i < 0) return; app.tabs.splice(i, 1); t.frame?.remove(); pending.delete(t);
   if (t.doc) { saving = saving.then(() => dropTab(t.id)).catch((err) => console.error('[Paint] could not delete a closed painting', err)); }
@@ -269,10 +271,12 @@ const DOING = { pan: 'grabbing', rotate: TURN, zoom: 'zoom-in', pick: PICK }; co
 /** The mouse pointer says what a press would do now. d: the tip's size on screen. */
 function pointerFor(d) {
   const a = state.action; const tool = canvasTool(); if (DOING[a?.type]) return DOING[a.type];
+  if (a?.cursor) return a.cursor;
   if (!a && state.space) return 'grab'; if (!a && state.hold && !app.mode) return HELD[state.hold.what];
   if (app.mode) { if (app.mode.type !== 'transform') return 'not-allowed'; if (!app.mode.cursor) return DOT; return a || !state.hover ? paper.style.cursor : app.mode.cursor(view.toCanvas(state.hover.x, state.hover.y), view.zoom); }
   if (!a && state.alt && !tool?.select && !tool?.ownKeys && tool?.id !== 'shape') return PICK;
   if (!tool && !a && whyNot()) return 'not-allowed'; // hidden, locked, a folder…
+  if (tool?.cursor && state.hover) return tool.cursor(view.toCanvas(state.hover.x, state.hover.y), view.zoom);
   return !tool || tool.sized ? (d >= 14 ? 'none' : DOT) : POINTERS[tool.id] || DOT;
 }
 
@@ -521,6 +525,7 @@ function syncTools() {
 const brushPanel = initBrushPanel({ state, currentTool, setBrush, importAsset: (set) => importAsset(set), dropAsset: (type, id) => { const a = listAssets(type).find((x) => x[0] === id); removeAsset(type, id); dropAsset(id).catch((err) => console.error('[Paint] shape not removed', err)); toast(`Removed "${a?.[1]}"`); }, save: () => saveSettings() });
 /** Rows for the settings the current tool really uses. */
 function buildParams() {
+  closeFontList();
   const tool = currentTool(); setTitle('brush', tool?.name || canvasTool().name); $('sizeBox').hidden = !tool; $('toolActions').hidden = !tool; $('preview').hidden = !tool || ['smudge', 'blur', 'liquify', 'clone', 'heal', 'tone'].includes(tool.brush.kind);
   if (tool) { brushPanel.build(); syncParams(); return; }
   brushPanel.clear(); const t = canvasTool(); const o = state.opts[t.id];
@@ -599,14 +604,14 @@ function painted() { queueSave(); clearTimeout(thumbTimer); thumbTimer = setTime
 function thumb(raster, mask, beyond = null) {
   let t = thumbs.get(raster); if (t?.version === raster.version && t.beyond === beyond) return t.canvas;
   const W = 80; const H = 64; const { width: dw, height: dh } = doc; const c = t?.canvas || el('canvas', { width: W, height: H }); const g = c.getContext('2d'); const im = g.createImageData(W, H);
-  let box = mask ? [0, 0, dw, dh] : raster.bounds(); const far = beyond?.bounds(); if (far) { const f = [far[0] - dw, far[1] - dh, far[2] - dw, far[3] - dh]; box = box ? [Math.min(box[0], f[0]), Math.min(box[1], f[1]), Math.max(box[2], f[2]), Math.max(box[3], f[3])] : f; }
+  let box = mask ? [0, 0, dw, dh] : raster.bounds(); const [mx, my] = beyond ? doc.margins(beyond) : [0, 0]; const far = beyond?.bounds(); if (far) { const f = [far[0] - mx, far[1] - my, far[2] - mx, far[3] - my]; box = box ? [Math.min(box[0], f[0]), Math.min(box[1], f[1]), Math.max(box[2], f[2]), Math.max(box[3], f[3])] : f; }
   if (box) {
     const edge = mask ? 0 : 3; const s = Math.max((box[2] - box[0]) / (W - edge * 2), (box[3] - box[1]) / (H - edge * 2), 0.25); const ox = (box[0] + box[2]) / 2 - W / 2 * s; const oy = (box[1] + box[3]) / 2 - H / 2 * s; const N = s > 1 ? 3 : 1; // several samples per dot keep photos smooth
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       let r = 0; let gr = 0; let b = 0; let a = 0; let n = 0;
       for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
         const px = Math.floor(ox + (x + (i + 0.5) / N) * s); const py = Math.floor(oy + (y + (j + 0.5) / N) * s); const inside = px >= 0 && py >= 0 && px < dw && py < dh; if (mask && !inside) continue;
-        const p = inside ? raster.pixel(px, py) : beyond ? beyond.pixel(px + dw, py + dh) : null; if (!p) continue; n++;
+        const p = inside ? raster.pixel(px, py) : beyond ? beyond.pixel(px + mx, py + my) : null; if (!p) continue; n++;
         if (mask) { const v = maskAt(p, 0) * ONE; r += v; gr += v; b += v; a += ONE; } else { r += p[0]; gr += p[1]; b += p[2]; a += p[3]; }
       }
       if (a) im.data.set([r / a * 255, gr / a * 255, b / a * 255, a / (mask ? n : N * N) / ONE * 255], (y * W + x) * 4);
@@ -722,9 +727,9 @@ async function openFile(file, asLayer = false, handle = null, unsaved = false) {
   try {
     const head = new Uint8Array(await file.slice(0, 32).arrayBuffer()); const stamp = file.lastModified;
     if (handle && (!asLayer || isPsd(head))) for (const t of app.tabs) if (t.handle && await t.handle.isSameEntry(handle).catch(() => false)) { if (t !== app.tab) showTab(t); toast(t.stamp && t.stamp !== stamp ? `"${handle.name}" is already open, and has changed on disk since. Close its tab and open it again to see that version.` : `"${handle.name}" is already open`, 'info'); return; }
-    if (isPsd(head)) { openTab({ name: plainName(file), document: readPsd(new Uint8Array(await file.arrayBuffer())), handle, stamp }); if (handle) remember(handle); return; }
-    if (asLayer) { const { w, h, data } = await pictureOf(file, doc.width, doc.height); const layer = doc.makeLayer({ name: plainName(file) }); layer.raster.putRGBA8(data, w, h, Math.round((doc.width - w) / 2), Math.round((doc.height - h) / 2)); doc.insert([layer]); changed(); return; }
-    const { w, h, data, whole } = await pictureOf(file); const own = whole && w >= 16 && h >= 16 && formatOf(handle?.name) ? handle : null; /* a reduced picture must not replace the original */ openTab({ name: plainName(file), handle: own, stamp, unsaved, width: Math.max(16, w), height: Math.max(16, h), prepare: (d) => { d.active.raster.putRGBA8(data, w, h); d.layers[0].name = plainName(file); } }); if (handle) remember(handle);
+    if (isPsd(head)) { openTab({ name: plainName(file), ext: extOf(file.name) || 'psd', document: readPsd(new Uint8Array(await file.arrayBuffer())), handle, stamp }); if (handle) remember(handle); return; }
+    if (asLayer) { const { w, h, data } = await pictureOf(file); const layer = doc.makeLayer({ name: plainName(file), ...doc.placed(Math.round((doc.width - w) / 2), Math.round((doc.height - h) / 2), w, h, (r, x, y) => r.putRGBA8(data, w, h, x, y)) }); doc.insert([layer]); changed(); return; }
+    const { w, h, data, whole } = await pictureOf(file); const own = whole && w >= 16 && h >= 16 && formatOf(handle?.name) ? handle : null; /* a reduced picture must not replace the original */ openTab({ name: plainName(file), ext: unsaved ? '' : extOf(file.name), handle: own, stamp, unsaved, width: Math.max(16, w), height: Math.max(16, h), prepare: (d) => { d.active.raster.putRGBA8(data, w, h); d.layers[0].name = plainName(file); } }); if (handle) remember(handle);
   } catch (err) { console.error('[Paint] open failed', err); toast(/PSD|8000|PSB/.test(err.message) ? err.message : 'That file could not be opened as an image', 'error'); }
 }
 async function openFiles(files, asLayer) { for (const f of files) await openFile(f.file || f, asLayer, f.handle || null); }
@@ -741,44 +746,81 @@ function fitsPicture(d, type) {
   const [l, more] = d.layers; if (more || d.deep || l.kind !== 'layer' || !l.visible || l.opacity !== 1 || l.mode !== 'normal' || l.mask || l.fx || l.text || l.lines || l.adjust || l.beyond) return false; if (type !== 'image/jpeg') return true;
   for (let y = 0; y < d.height; y += 64) for (let x = 0; x < d.width; x += 64) { const t = l.raster.tiles.get(tileKey(x >> 6, y >> 6)); if (!t) return false; const w = Math.min(64, d.width - x); const h = Math.min(64, d.height - y); for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) if (t[(v * 64 + u) * 4 + 3] < ONE) return false; } return true;
 }
-function pictureBlob(d, type) { const c = new OffscreenCanvas(d.width, d.height); c.getContext('2d').putImageData(new ImageData(d.mergedRGBA8(), d.width, d.height), 0, 0); return c.convertToBlob({ type, quality: 0.95 }); }
-/** Saves over the painting's own file. Without one, or with `as`, it asks where. Returns true when it is saved. */
-async function savePsd(as = false, tab = app.tab) {
-  const { doc: d } = tab; if (tab.saving) return false; const deep = !!d.deep; const kind = deep ? '16-bit PSD saved' : 'PSD saved'; const adj = d.layers.some((l) => l.adjust); const note = () => toast(adj ? `${kind}. Other programs show the adjustment layers as empty: flatten a copy for them.` : d.layers.some((l) => l.text || l.fx || l.lines) ? `${kind}. Text and effects stay editable here; other programs see pixels.` : kind, adj ? 'warn' : 'success');
-  const finish = (rev) => { tab.saved = rev; syncTabs(); queueSave(tab); return true; }; tab.saving = true;
+function pictureBlob(d, type) {
+  const c = new OffscreenCanvas(d.width, d.height); c.getContext('2d').putImageData(new ImageData(d.mergedRGBA8(), d.width, d.height), 0, 0);
+  if (type !== 'image/jpeg') return c.convertToBlob({ type, quality: 0.95 });
+  // JPEG has no transparency: what is see-through becomes white
+  const white = new OffscreenCanvas(d.width, d.height); const g = white.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, d.width, d.height); g.drawImage(c, 0, 0); return white.convertToBlob({ type, quality: 0.95 });
+}
+/** True when a file of this name keeps everything in the painting. */
+const holds = (d, name) => !formatOf(name) || fitsPicture(d, formatOf(name));
+const contentsFor = (d, name) => (formatOf(name) ? pictureBlob(d, formatOf(name)) : writePsd(d, { deep: !!d.deep }));
+function savedToast(d, name) {
+  if (formatOf(name)) { toast(`"${name}" saved`, 'success'); return; }
+  const kind = d.deep ? '16-bit PSD saved' : 'PSD saved'; const adj = d.layers.some((l) => l.adjust);
+  toast(adj ? `${kind}. Other programs show the adjustment layers as empty: flatten a copy for them.` : d.layers.some((l) => l.text || l.fx || l.lines) ? `${kind}. Text and effects stay editable here; other programs see pixels.` : kind, adj ? 'warn' : 'success');
+}
+const copyToast = (name) => toast(`"${name}" saved as a flattened copy. Save as PSD to keep the layers.`, 'info');
+/** The painting is now what is in the file: its tab takes the file's name and type. */
+function finishSave(tab, rev) { tab.saved = rev; syncTabs(); queueSave(tab); return true; }
+function nameTab(tab, name) { tab.ext = extOf(name); tab.name = name.slice(0, name.length - (tab.ext ? tab.ext.length + 1 : 0)).slice(0, 40) || tab.name; }
+/** Where the browser can't ask for a place, the file is downloaded under this name. */
+async function downloadAs(tab, name) {
+  const { doc: d } = tab; const { rev } = d; const whole = holds(d, name); const data = await contentsFor(d, name);
+  download(data instanceof Blob ? data : new Blob([data], { type: 'image/vnd.adobe.photoshop' }), name);
+  if (!whole) { copyToast(name); return false; }
+  nameTab(tab, name); savedToast(d, name); return finishSave(tab, rev);
+}
+/** "Save as" without a file picker: asks for the type; the place is the browser's download folder. */
+function askFormat(tab) {
+  let ext = TYPES.includes(tab.ext?.toLowerCase()) ? tab.ext.toLowerCase() : 'psd';
+  openPanel({ id: 'saveAs', title: 'Save as', rows: [fieldRow({ type: 'choice', label: 'File type', options: [['psd', 'PSD'], ['png', 'PNG'], ['jpg', 'JPEG'], ['webp', 'WebP']] }, () => ext, (v) => { ext = v; }), el('p', { class: 'tip' }, 'The file is downloaded. Only a PSD keeps layers.')], buttons: [['Cancel', closePanel], ['Save', () => { closePanel(); downloadAs(tab, `${fileName(tab)}.${ext}`).catch((err) => { console.error('[Paint] save failed', err); toast('The file could not be saved', 'error'); }); }, 'btn-primary']] });
+}
+const TYPES = ['psd', 'png', 'jpg', 'jpeg', 'webp'];
+/** Saves over the painting's own file. Without one, or with `as`, it asks where and in which type.
+ * `only` limits the types. Returns true when everything is saved (a flattened copy is not). */
+async function saveFile(as = false, tab = app.tab, only = '') {
+  const { doc: d } = tab; if (tab.saving) return false;
+  const ext = tab.ext?.toLowerCase(); const usual = !only && TYPES.includes(ext) && holds(d, `x.${ext}`) ? tab.ext : 'psd';
+  if (!canSave() && as && !only) { askFormat(tab); return false; }
+  tab.saving = true;
   try {
-    if (!canSave()) { const { rev } = d; download(new Blob([writePsd(d, { deep })], { type: 'image/vnd.adobe.photoshop' }), `${fileName(tab)}.psd`); note(); return finish(rev); }
-    let to = as ? null : tab.handle; const type = to && formatOf(to.name); if (type && !fitsPicture(d, type)) { to = null; toast('This painting now has things only a PSD can keep, so it needs a new file', 'info'); }
+    if (!canSave()) return await downloadAs(tab, `${fileName(tab)}.${usual}`);
+    let to = as ? null : tab.handle; if (to && !holds(d, to.name)) { to = null; toast('This painting now has things only a PSD can keep, so it needs a new file', 'info'); }
     if (to) {
       if (!await allowed(to, 'readwrite')) { toast('The browser needs your permission to save over that file', 'warn'); return false; }
       const stamp = await stampOf(to); if (stamp === null) { toast(`"${to.name}" was moved or deleted. Choose where to save it.`, 'warn'); to = null; } else if (tab.stamp && stamp !== tab.stamp && !await ask(`Replace "${to.name}"?`, 'Another program changed this file after you opened or saved it here. Saving replaces that version.', 'Replace')) return false;
     }
-    const first = !to; if (first) { to = await pickPlace(`${fileName(tab)}.psd`); if (!to) return false; }
-    const { rev } = d; const back = !first && formatOf(to.name); await write(to, back ? await pictureBlob(d, back) : writePsd(d, { deep })); // what is painted meanwhile still counts as unsaved
-    tab.handle = to; tab.stamp = await stampOf(to).catch(() => 0) || 0; remember(to); if (first) tab.name = to.name.replace(/\.psd$/i, '').slice(0, 40) || tab.name; if (back) toast(`"${to.name}" saved`, 'success'); else note(); return finish(rev);
+    const first = !to; if (first) { to = await pickPlace(`${fileName(tab)}.${usual}`, only); if (!to) return false; }
+    const { rev } = d; const whole = holds(d, to.name); await write(to, await contentsFor(d, to.name)); // what is painted meanwhile still counts as unsaved
+    remember(to);
+    // A picture that can't hold the layers is a copy: the painting stays linked to its own file, and unsaved
+    if (!whole) { copyToast(to.name); return false; }
+    tab.handle = to; tab.stamp = await stampOf(to).catch(() => 0) || 0; if (first) nameTab(tab, to.name); savedToast(d, to.name); return finishSave(tab, rev);
   } catch (err) { console.error('[Paint] save failed', err); toast('The file could not be saved', 'error'); return false; } finally { tab.saving = false; }
 }
 /** A copy for printing. The painting itself stays in RGB, and keeps saving to its own file. */
 async function saveCmyk() {
-  try { const blob = new Blob([writePsd(doc, { deep: !!doc.deep, cmyk: true })], { type: 'image/vnd.adobe.photoshop' }); const name = `${fileName()} CMYK.psd`; if (canSave()) { const to = await pickPlace(name); if (!to) return; await write(to, blob); } else download(blob, name); toast('CMYK copy saved. It has no color profile, so check the colors with your printer.', 'success'); } catch (err) { console.error('[Paint] CMYK failed', err); toast('The CMYK copy could not be saved', 'error'); }
+  try { const blob = new Blob([writePsd(doc, { deep: !!doc.deep, cmyk: true })], { type: 'image/vnd.adobe.photoshop' }); const name = `${fileName()} CMYK.psd`; if (canSave()) { const to = await pickPlace(name, 'psd'); if (!to) return; await write(to, blob); } else download(blob, name); toast('CMYK copy saved. It has no color profile, so check the colors with your printer.', 'success'); } catch (err) { console.error('[Paint] CMYK failed', err); toast('The CMYK copy could not be saved', 'error'); }
 }
 async function openPicker() { if (!canOpen()) { $('file').click(); return; } try { for (const { file, handle } of await pickFiles()) await openFile(file, false, handle); } catch (err) { console.error('[Paint] open failed', err); $('file').click(); } }
-function exportImage(type, ext) {
-  view.render(); let c = view.sheet; if (type === 'image/jpeg') { c = document.createElement('canvas'); c.width = doc.width; c.height = doc.height; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(view.sheet, 0, 0); }
-  c.toBlob((b) => (b ? download(b, `${fileName()}.${ext}`) : toast('The image could not be created', 'error')), type, 0.94);
-}
-
 /** Keeps a copy with its place, and also puts it on the system clipboard. */
 function copy(merged) {
-  let part; if (merged) { const all = new Raster(doc.width, doc.height); all.putRGBA8(doc.mergedRGBA8(), doc.width, doc.height); part = selectedPart(all, doc.selection); } else if (doc.chosen.length > 1) part = selectedPart(doc.bakeTogether(doc.chosenRoots.map((l) => l.id)), doc.selection); else { const l = doc.active; if (!l.raster) { toast('Pick a layer, not a folder. Copy merged takes everything.', 'warn'); return false; } part = selectedPart(l.raster, doc.selection); }
+  let part; let origin = [0, 0]; // where the canvas starts inside `part`
+  if (merged) { const all = new Raster(doc.width, doc.height); all.putRGBA8(doc.mergedRGBA8(), doc.width, doc.height); part = selectedPart(all, doc.selection); } else if (doc.chosen.length > 1) part = selectedPart(doc.bakeTogether(doc.chosenRoots.map((l) => l.id)), doc.selection); else {
+    const l = doc.active; if (!l.raster) { toast('Pick a layer, not a folder. Copy merged takes everything.', 'warn'); return false; }
+    // Without a selection the whole layer is copied, also what is outside the canvas
+    if (!doc.selection && l.beyond) { part = doc.wide(l); origin = doc.margins(part); } else part = selectedPart(l.raster, doc.selection);
+  }
   const box = part.bounds(); if (!box) { toast('There is nothing to copy here', 'warn'); return false; }
-  state.clipboard = { part, box, width: doc.width, height: doc.height };
+  state.clipboard = { part, box, origin, width: doc.width, height: doc.height };
   try { navigator.clipboard?.write?.([new ClipboardItem({ 'image/png': toCanvas(part, box).convertToBlob() })])?.catch(() => {}); } catch { /* clipboard not available: the inner copy still works */ }
   return true;
 }
 function pasteInner() {
-  const { part, box } = state.clipboard; const layer = doc.makeLayer({ name: 'Pasted' }); const w = box[2] - box[0]; const h = box[3] - box[1]; const same = doc.width === part.width && doc.height === part.height;
-  layer.raster.paste(same ? box[0] : Math.round((doc.width - w) / 2), same ? box[1] : Math.round((doc.height - h) / 2), w, h, part.copy(box[0], box[1], w, h)); layer.raster.prune(); doc.insert([layer]); doc.selection = null; changed();
+  const { part, box, origin, width, height } = state.clipboard; const w = box[2] - box[0]; const h = box[3] - box[1]; const same = doc.width === width && doc.height === height;
+  const x = same ? box[0] - origin[0] : Math.round((doc.width - w) / 2); const y = same ? box[1] - origin[1] : Math.round((doc.height - h) / 2);
+  const layer = doc.makeLayer({ name: 'Pasted', ...doc.placed(x, y, w, h, (r, X, Y) => { r.paste(X, Y, w, h, part.copy(box[0], box[1], w, h)); r.prune(); }) }); doc.insert([layer]); doc.selection = null; changed();
 }
 window.addEventListener('blur', () => { if (state.clipboard) state.clipboard.left = true; });
 window.addEventListener('paste', (e) => {
@@ -818,9 +860,8 @@ function sized() { view.setDocument(doc); view.fit(); const g = doc.guides; if (
 const commands = {
   newCanvas: () => { $('newDialog').returnValue = ''; listSizes(); showSize(); $('newDialog').showModal(); }, open: openPicker, recent: () => openRecent((file, handle) => openFile(file, false, handle)), openAsLayer: () => $('layerFile').click(),
   fromClipboard: async () => { try { for (const it of await navigator.clipboard.read()) { const t = it.types.find((x) => x.startsWith('image/')); if (t) { await openFile(new File([await it.getType(t)], 'Clipboard.png', { type: t }), false, null, true); return; } } toast('There is no image on the clipboard', 'warn'); } catch { toast('The browser did not allow reading the clipboard', 'warn'); } },
-  savePsdCmyk: () => saveCmyk(), savePsd: () => savePsd(), savePsdAs: () => savePsd(true), savePsd16: async () => { const was = doc.deep; const { tab } = app; const before = tab.handle; doc.deep = true; await savePsd(true); if (canSave() && tab.handle === before) tab.doc.deep = was; },
+  savePsdCmyk: () => saveCmyk(), savePsd: () => saveFile(), savePsdAs: () => saveFile(true), savePsd16: async () => { const was = doc.deep; const { tab } = app; const before = tab.handle; doc.deep = true; await saveFile(true, tab, 'psd'); if (canSave() && tab.handle === before) tab.doc.deep = was; },
   timelapse: openTimelapse, addRuler: () => { doc.changeRulers((g) => addRuler(g, 'line', doc.width, doc.height)); changed(); openGuides('ruler'); },
-  exportPng: () => exportImage('image/png', 'png'), exportJpg: () => exportImage('image/jpeg', 'jpg'), exportWebp: () => exportImage('image/webp', 'webp'),
   collageBoard: () => { const old = app.tabs.find((t) => t.board); if (old) { showTab(old); return; } const t = { id: 'board', name: 'Collage board', board: true }; app.tabs.push(t); showTab(t); },
   undo: travel(() => doc.undo()), redo: travel(() => doc.redo()), copy: () => copy(false), copyMerged: () => copy(true), cut: () => { if (doc.chosen.length > 1) { if (copy(false)) done(clearAll()); } else if (canEdit() && copy(false)) done(doc.clear()); }, paste: () => { if (state.clipboard) pasteInner(); else toast('Nothing to paste. Use Ctrl + V for images from other programs.', 'warn'); },
   clearLayer: () => { if (deleteSelectedMeasure()) return; if (deletePicked()) return; if (doc.chosen.length > 1) { done(clearAll()); return; } if (doc.active.lines && !doc.onMask) { clearLines(); return; } if (canEdit()) done(doc.clear()); },
@@ -829,7 +870,7 @@ const commands = {
   addAdjust: openAddAdjustment, editAdjust: openAdjustment, history: () => (panelOpen('history') ? closePanel() : openHistory()), reference: toggleReference, scratch: toggleScratch, paper: openPaper, ...Object.fromEntries(BACKS.map(([type]) => [`back${type[0].toUpperCase()}${type.slice(1)}`, () => { setBack({ type }); saveSettings(); if (type === 'color' || panelOpen('paper')) openPaper(); }])), featherBy: openFeather, autoTone: auto(false), autoColor: auto(true),
   lockPaint: toggle('lockPaint'), lockMove: toggle('lockMove'), setSource: () => { const { active } = doc; doc.change(() => { doc.layers = doc.layers.map((l) => ({ ...l, source: l.id === active.id && !active.source })); }); changed(); },
   straight: () => { state.straight = !state.straight; $('straightBtn').setAttribute('aria-pressed', String(state.straight)); },
-  canvasSize: openCanvasSize, imageSize: openImageSize, cropToSelection: needSel(() => { const [x0, y0, x1, y1] = doc.selection.bounds(); if (x1 - x0 < 16 || y1 - y0 < 16) { toast('Select an area of at least 16 × 16 px', 'warn'); return; } doc.together(() => { doc.select(null); doc.resizeCanvas(x1 - x0, y1 - y0, -x0, -y0); }); sized(); }), turnCw: turn('cw'), turnCcw: turn('ccw'), mirrorCanvas: turn('h'), flipCanvas: turn('v'),
+  canvasSize: openCanvasSize, imageSize: openImageSize, cropToSelection: needSel(() => { const [x0, y0, x1, y1] = doc.selection.bounds(); if (x1 - x0 < 16 || y1 - y0 < 16) { toast('Select an area of at least 16 × 16 px', 'warn'); return; } doc.together(() => { doc.select(null); doc.resizeCanvas(x1 - x0, y1 - y0, -x0, -y0, { keep: false }); }); sized(); }), turnCw: turn('cw'), turnCcw: turn('ccw'), mirrorCanvas: turn('h'), flipCanvas: turn('v'),
   addLayer: () => { doc.addLayer(); changed(); }, addLinework: () => { doc.addLayer({ name: 'Linework', lines: [] }); changed(); selectTool('linepen'); }, addFolder: () => { if (doc.chosen.length > 1) doc.groupAll(ids()); else doc.addLayer({ kind: 'folder' }); changed(); }, groupLayer: () => { doc.groupAll(ids()); changed(); }, ungroup: () => done(doc.ungroup(), 'Pick a folder first'), duplicateLayer: () => { doc.duplicateLayers(ids()); changed(); }, removeLayer: () => done(doc.removeLayers(ids()), 'A painting needs at least one layer'),
   mergeDown: () => (doc.chosen.length > 1 ? done(doc.mergeAll(ids()), 'One of the picked layers is locked') : done(doc.mergeDown(), 'There is no unlocked paint layer below to merge into')), transferDown: () => done(doc.mergeDown(true), 'There is no unlocked paint layer below to paint into'), mergeVisible: () => { doc.flatten(true); changed(); }, flatten: () => { doc.flatten(false); changed(); },
   addMask: () => done(doc.addMask(), 'This layer already has a mask'), removeMask: () => done(doc.removeMask(false), 'This layer has no mask'), applyMask: () => { if (doc.active.kind === 'folder') { toast('Folder masks stay as they are. Convert the folder to pixels to apply it.', 'warn'); return; } done(doc.removeMask(true), 'This layer has no mask'); }, editMask: () => { if (!doc.active.mask) { toast('This layer has no mask', 'warn'); return; } doc.onMask = !doc.onMask; refresh(); },
@@ -870,7 +911,7 @@ document.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click
 
 const byGroup = (g) => Object.keys(FILTERS).filter((id) => FILTERS[id].group === g).map((id) => `filter:${id}`);
 const MENUS = {
-  File: ['newCanvas', 'open', 'recent', 'openAsLayer', 'fromClipboard', '', 'savePsd', 'savePsdAs', 'savePsd16', 'savePsdCmyk', 'exportPng', 'exportJpg', 'exportWebp', 'timelapse', '', 'collageBoard', '', 'closeTab'],
+  File: ['newCanvas', 'open', 'recent', 'openAsLayer', 'fromClipboard', '', 'savePsd', 'savePsdAs', 'savePsd16', 'savePsdCmyk', 'timelapse', '', 'collageBoard', '', 'closeTab'],
   Edit: ['undo', 'redo', '', 'cut', 'copy', 'copyMerged', 'paste', '', 'fill', 'clearLayer', 'strokeSelection', '', 'transform', 'warp'],
   Canvas: ['canvasSize', 'imageSize', 'tool:crop', 'cropToSelection', 'paper', '', 'turnCw', 'turnCcw', 'mirrorCanvas', 'flipCanvas'],
   Layer: ['addLayer', 'addLinework', 'addFolder', 'addRuler', 'groupLayer', 'ungroup', 'duplicateLayer', 'removeLayer', '', 'transferDown', 'mergeDown', 'mergeVisible', 'flatten', '', 'addAdjust', 'editAdjust', '', 'addMask', 'editMask', 'applyMask', 'removeMask', '', 'effects', 'rasterize', 'lumToOpacity', 'selectLayer', '', 'mirrorLayer', 'flipLayer'],
