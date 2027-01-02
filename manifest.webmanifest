@@ -27,7 +27,8 @@
         "image/webp": [".webp"],
         "image/gif": [".gif"],
         "image/vnd.adobe.photoshop": [".psd"]
-      }
+      },
+      "icons": [{ "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }]
     }
   ],
   "launch_handler": { "client_mode": "focus-existing" }
